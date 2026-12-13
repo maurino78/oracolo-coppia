@@ -8,27 +8,21 @@ from typing import List, Optional, Tuple
 
 from .dizionario import (ESCLUSIONI_GENERALI, ESCLUSIONI_SEMPRE, LATI, OPPOSTI, PAROLE_VUOTE,
                          Dizionario, Voce, lati_in)
-from .testo import (Modello, codice_spaziato, normalizza, titolo_ha_codice, titolo_ha_modello,
-                    togli_modelli, trova_modelli)
+from .stati import unita_da_testo, stato_da_descrizione
+from .testo import (Modello, codice_spaziato, modello_compatibile, normalizza, sigle, sigle_compatibili,
+                    titolo_ha_codice, titolo_ha_modello, togli_modelli, trova_modelli)
 
 MERCATI = ("EBAY_DE", "EBAY_IT")
 NOME_MERCATO = {"EBAY_DE": "eBay.de", "EBAY_IT": "eBay.it"}
 SIGLA_MERCATO = {"EBAY_DE": "DE", "EBAY_IT": "IT"}
 
-_RE_COPPIA = re.compile(
-    r"(?<![a-z0-9])(?:paar|coppia|pair|2\s?x|2\s?stuck|2\s?stk|2\s?pezzi|2\s?pz|beide|"
-    r"dx\s?(?:e|\+|/|-|&)\s?sx|sx\s?(?:e|\+|/|-|&)\s?dx|"
-    r"links\s?(?:und|\+|/|&|-)\s?rechts|rechts\s?(?:und|\+|/|&|-)\s?links|"
-    r"destro\s?e\s?sinistro|sinistro\s?e\s?destro)(?![a-z0-9])"
-)
-
-
 @dataclass
 class Esito:
     ok: bool
     motivo: str = ""
-    divisore: int = 1  # 2 se l'annuncio vende una coppia
+    unita: str = "pezzo"  # cosa vende l'annuncio: pezzo / coppia / set
     lato_certo: bool = True  # False se il titolo non dice il lato cercato
+    sigla_certa: bool = True  # False se il titolo non riporta la sigla cercata (es. 64/32)
 
 
 def _contiene(titolo_norm: str, parola: str) -> bool:
@@ -49,7 +43,36 @@ class Ricerca:
     lati: List[str] = field(default_factory=list)
     parole_libere: List[str] = field(default_factory=list)  # descrizione non trovata nel dizionario
     classe: str = "M"
+    unita: str = "pezzo"  # unità di vendita della riga: si confronta solo con annunci uguali
+    stato: str = ""  # stato scritto nella descrizione (da_revisionare, revisionato...)
+    sigle: List[str] = field(default_factory=list)  # es. ['64/32/2030', '64/32/2040']
     avvisi: List[str] = field(default_factory=list)
+
+    @property
+    def chiave_venduti(self) -> str:
+        """Chiave per i venduti registrati: il codice, oppure il tipo di pezzo."""
+        if self.codice:
+            return "c:" + self.codice
+        if self.voce:
+            return "v:" + self.voce.nome
+        return self.chiave
+
+    def venduto_compatibile(self, descrizione: str, unita: str) -> bool:
+        """Un venduto registrato vale per questa riga se è la stessa unità e, per i pezzi senza
+        codice, se i modelli e le sigle che riporta sono compatibili (un venduto senza modello
+        vale per tutti i modelli; '64/32' vale per '64/32/2030')."""
+        if unita != self.unita:
+            return False
+        if self.codice:
+            return True
+        mod_v = trova_modelli(descrizione)
+        if mod_v and self.modelli and not any(modello_compatibile(a, b) or modello_compatibile(b, a)
+                                              for a in mod_v for b in self.modelli):
+            return False
+        for sv in sigle(descrizione):
+            if self.sigle and not any(sigle_compatibili(sv, sr) for sr in self.sigle):
+                return False
+        return True
 
     @property
     def per_codice(self) -> bool:
@@ -97,11 +120,11 @@ class Ricerca:
 
     def valuta_titolo(self, titolo: str) -> Esito:
         t = normalizza(titolo)
-        divisore = 2 if _RE_COPPIA.search(t) else 1
+        unita = unita_da_testo(titolo, self.voce.unita if self.voce else "pezzo")
 
         for e in ESCLUSIONI_SEMPRE:
             if _contiene(t, e):
-                return Esito(False, "ricerca/difettoso: " + e)
+                return Esito(False, "annuncio di ricerca: " + e)
 
         if self.codice:
             if not titolo_ha_codice(titolo, self.codice):
@@ -110,7 +133,7 @@ class Ricerca:
             motivo = self._accessorio(t)
             if motivo:
                 return Esito(False, motivo)
-            return Esito(True, divisore=divisore)
+            return Esito(True, unita=unita)
 
         # 1) modello
         if self.modelli:
@@ -150,7 +173,15 @@ class Ricerca:
                     return Esito(False, "lato opposto")
                 if not ha:
                     lato_certo = False
-        return Esito(True, divisore=divisore, lato_certo=lato_certo)
+
+        # 4) sigla (es. Bing 64/32): se il titolo ne riporta una diversa è un altro pezzo
+        sigla_certa = True
+        if self.sigle:
+            st = sigle(titolo)
+            if st and not any(sigle_compatibili(a, b) for a in st for b in self.sigle):
+                return Esito(False, "sigla diversa")
+            sigla_certa = bool(st)
+        return Esito(True, unita=unita, lato_certo=lato_certo, sigla_certa=sigla_certa)
 
 
 def chiave_pezzo(codice: str, descrizione: str) -> str:
@@ -159,14 +190,30 @@ def chiave_pezzo(codice: str, descrizione: str) -> str:
     return "d:" + normalizza(descrizione)
 
 
-def crea_ricerca(codice: str, descrizione: str, diz: Dizionario, classe: str = "") -> Ricerca:
+def crea_ricerca(codice: str, descrizione: str, diz: Dizionario, classe: str = "", unita: str = "",
+                 stato: str = "") -> Ricerca:
     descrizione = (descrizione or "").strip()
     r = Ricerca(chiave=chiave_pezzo(codice, descrizione), descrizione=descrizione, codice=codice)
     voce, _ = diz.cerca(descrizione) if descrizione else (None, "")
     r.voce = voce
     r.modelli = trova_modelli(descrizione)
+    r.sigle = sigle(descrizione)
+    # unità: colonna 'unita' > parole nella descrizione (coppia, set...) > abitudine del pezzo.
+    # Un codice BMW o un lato (destro/sinistro) indicano un pezzo singolo.
+    predefinita = voce.unita if voce else "pezzo"
+    if codice or any(l in ("destro", "sinistro") for l in lati_in(descrizione)):
+        predefinita = "pezzo"
+    dalla_descr = unita_da_testo(descrizione, predefinita) if descrizione else "pezzo"
+    r.unita = unita or (dalla_descr if dalla_descr != "pezzo" else predefinita)
+    if r.unita == "set" and predefinita == "coppia":
+        r.unita = "coppia"
+    r.stato = stato or stato_da_descrizione(descrizione)
+    if r.unita != "pezzo":
+        r.chiave += "|" + r.unita
     if not codice:
         r.lati = lati_in(descrizione)
+        if r.unita == "coppia":  # una coppia ha entrambi i lati
+            r.lati = [l for l in r.lati if l in ("anteriore", "posteriore")]
         if voce is None:
             resto = togli_modelli(descrizione)
             r.parole_libere = [p for p in re.findall(r"[a-z0-9]+", resto)
@@ -188,10 +235,6 @@ def _tutte_forme_lato():
     for forme in LATI.values():
         s.update(forme)
     return s
-
-
-def coppia_nel_titolo(titolo: str) -> bool:
-    return bool(_RE_COPPIA.search(normalizza(titolo)))
 
 
 def riassumi_scarti(motivi: List[str]) -> List[Tuple[str, int]]:

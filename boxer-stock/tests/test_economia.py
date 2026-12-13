@@ -7,8 +7,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from boxerstock.analisi import DatiMercato, RisultatoRiga, statistiche  # noqa: E402
 from boxerstock.config import Config, ErroreConfig  # noqa: E402
 from boxerstock.dizionario import Dizionario  # noqa: E402
-from boxerstock.economia import (commissione, costi_unitari, iva_lotto, massimo_da_pagare, riepiloga,  # noqa: E402
-                                 stima_mercato, utile, valuta)
+from boxerstock.economia import (commissione, costi_unitari, iva_lotto, massimo_da_pagare, percentile,  # noqa: E402
+                                 riepiloga, stima_mercato, utile, valuta)
+from boxerstock.stati import STATI  # noqa: E402
 from boxerstock.ingresso import Riga  # noqa: E402
 from boxerstock.ricerca import crea_ricerca  # noqa: E402
 
@@ -94,11 +95,21 @@ class TestIvaEMassimo(unittest.TestCase):
         self.assertEqual(massimo_da_pagare(-50, 10, cfg()), 0)
 
 
-def _dm(mercato, usati=(), nuovi=(), venduti=(), spariti=()):
+def _dm(mercato, usati=(), nuovi=(), venduti=(), spariti=(), stato="funzionante", generici=(), **per_stato):
+    """usati = annunci attivi nello stato indicato; generici = venduti senza stato;
+    per_stato = annunci attivi di altri stati (es. revisionato=[...])."""
     dm = DatiMercato(mercato)
-    dm.stats = {"usato": statistiche(list(usati)), "nuovo": statistiche(list(nuovi))}
-    dm.venduti = {"usato": list(venduti), "nuovo": []}
-    dm.spariti = {"usato": list(spariti), "nuovo": []}
+    attivi = {st: [] for st in STATI}
+    attivi[stato] = list(usati)
+    attivi["nuovo"] = list(nuovi)
+    for k, v in per_stato.items():
+        attivi[k] = list(v)
+    dm.stats = {st: statistiche(v) for st, v in attivi.items()}
+    dm.venduti = {st: [] for st in STATI}
+    dm.venduti[stato] = list(venduti)
+    dm.venduti["usato"] = list(generici)
+    dm.spariti = {st: [] for st in STATI}
+    dm.spariti[stato] = list(spariti)
     return dm
 
 
@@ -106,23 +117,54 @@ class TestValutazione(unittest.TestCase):
     def test_fonte_priorita(self):
         c = cfg()
         dm = _dm("EBAY_DE", usati=[200] * 10, venduti=[150, 160, 170])
-        s = stima_mercato(dm, "usato", "M", c)
+        s = stima_mercato(dm, "funzionante", "M", c)
         self.assertEqual(s.rif_totale, 160)
         self.assertIn("venduti", s.fonte)
+        self.assertEqual(s.fiducia, "alta")
         dm = _dm("EBAY_DE", usati=[200] * 10, spariti=[100, 100, 100])
-        self.assertEqual(stima_mercato(dm, "usato", "M", c).rif_totale, 95)
+        self.assertEqual(stima_mercato(dm, "funzionante", "M", c).rif_totale, 95)
         dm = _dm("EBAY_DE", usati=[200] * 10)
+        self.assertEqual(stima_mercato(dm, "funzionante", "M", c).rif_totale, 170)
+        # "usato" generico vale come funzionante
         self.assertEqual(stima_mercato(dm, "usato", "M", c).rif_totale, 170)
 
-    def test_usato_stimato_dal_nuovo(self):
+    def test_stato_stimato_da_altri_stati(self):
         c = cfg()
-        s = stima_mercato(_dm("EBAY_IT", nuovi=[400] * 5), "usato", "M", c)
+        s = stima_mercato(_dm("EBAY_IT", nuovi=[400] * 5), "funzionante", "M", c)
         self.assertEqual(s.fiducia, "bassa")
-        self.assertAlmostEqual(s.rif_totale, 400 * 0.85 * 0.55, places=1)
+        self.assertAlmostEqual(s.rif_totale, 400 * 0.85 / 1.8, places=1)
+        s = stima_mercato(_dm("EBAY_IT", usati=[200] * 10), "da_revisionare", "M", c)
+        self.assertAlmostEqual(s.rif_totale, 200 * 0.85 * 0.55, places=1)
+        self.assertEqual(s.fiducia, "media")  # un livello sotto "alta"
+        self.assertIn("stimato da funzionante", s.fonte)
 
-    def _ris(self, qta=1, cond="usato", de=(), it=()):
-        r = Riga(1, "", "cilindro R90", qta, cond)
-        ris = RisultatoRiga(r, crea_ricerca("", "cilindro R90", Dizionario()))
+    def test_stati_separati(self):
+        """Gli annunci revisionati non alzano il prezzo di un pezzo da revisionare."""
+        c = cfg()
+        dm = _dm("EBAY_DE", usati=[150] * 6, stato="da_revisionare", revisionato=[600] * 6)
+        self.assertAlmostEqual(stima_mercato(dm, "da_revisionare", "M", c).rif_totale, 150 * 0.85, places=1)
+        self.assertAlmostEqual(stima_mercato(dm, "revisionato", "M", c).rif_totale, 600 * 0.85, places=1)
+
+    def test_percentili_venduti_senza_stato(self):
+        c = cfg()
+        v = [743, 728, 566, 491, 426, 417, 328, 289, 185]
+        self.assertEqual(percentile(v, 25), 328)
+        self.assertEqual(percentile(v, 50), 426)
+        self.assertEqual(percentile(v, 75), 566)
+        self.assertAlmostEqual(percentile([100, 200], 50), 150)
+        dm = _dm("EBAY_IT", generici=v)
+        self.assertEqual(stima_mercato(dm, "da_revisionare", "M", c).rif_totale, 328)
+        self.assertEqual(stima_mercato(dm, "funzionante", "M", c).rif_totale, 426)
+        self.assertEqual(stima_mercato(dm, "revisionato", "M", c).rif_totale, 566)
+        self.assertIn("25° percentile", stima_mercato(dm, "da_revisionare", "M", c).fonte)
+        # sotto il minimo (5) non si usano i percentili: valgono come funzionante
+        dm = _dm("EBAY_IT", generici=[300, 400, 500])
+        self.assertEqual(stima_mercato(dm, "funzionante", "M", c).rif_totale, 400)
+        self.assertAlmostEqual(stima_mercato(dm, "da_revisionare", "M", c).rif_totale, 400 * 0.55, places=1)
+
+    def _ris(self, qta=1, cond="", de=(), it=(), descr="albero a camme R90"):
+        r = Riga(1, "", descr, qta, cond)
+        ris = RisultatoRiga(r, crea_ricerca("", descr, Dizionario(), stato=cond))
         ris.mercati = {"EBAY_DE": _dm("EBAY_DE", usati=de), "EBAY_IT": _dm("EBAY_IT", usati=it)}
         return ris
 
@@ -162,6 +204,68 @@ class TestValutazione(unittest.TestCase):
         self.assertGreater(r.massimo, 0)
         self.assertLess(r.offerta_apertura, r.massimo)
         self.assertGreater(r.utile_all_apertura, r.utile_al_massimo)
+
+
+BING = "coppia Bing 64/32/2030 + 64/32/2040 R65, da revisionare, completa, pistoni di ricambio inclusi"
+VENDUTI_BING = [743, 728, 566, 491, 426, 417, 328, 289, 185]
+
+
+class TestRevisione(unittest.TestCase):
+    def _ris(self, descr, generici=(), **attivi):
+        r = Riga(1, "", descr, 1, "")
+        ric = crea_ricerca("", descr, Dizionario())
+        ris = RisultatoRiga(r, ric)
+        ris.mercati = {m: _dm(m, generici=generici, **attivi) for m in ("EBAY_DE", "EBAY_IT")}
+        return ris
+
+    def test_costo_revisione_coppia(self):
+        c = cfg()
+        self.assertEqual(c.costo_revisione("carburatore"), (45, 2.5, 45 + 2.5 * 35))
+        self.assertIsNone(c.costo_revisione("frecce"))
+        v = valuta(self._ris(BING, generici=VENDUTI_BING), c)
+        self.assertEqual(v.stato, "da_revisionare")
+        self.assertEqual(v.unita, "coppia")
+        self.assertIsNotNone(v.revisione)
+        self.assertAlmostEqual(v.revisione.costo_revisione_unit, 2 * (45 + 2.5 * 35))
+
+    def test_conviene_revisionare(self):
+        c = cfg()
+        c.imposta("revisione", "tariffa_oraria", 10)
+        ris = self._ris("pinza freno R90S da revisionare", usati=[40] * 8, stato="da_revisionare",
+                        revisionato=[200] * 8)
+        v = valuta(ris, c)
+        self.assertEqual(v.scelto, "revisionato")
+        self.assertGreater(v.revisione.max_riga, v.cosi.max_riga)
+        self.assertEqual(v.max_riga, v.revisione.max_riga)
+        self.assertTrue(any("conviene revisionarlo" in n for n in v.note))
+
+    def test_non_revisionabile_e_nuovo(self):
+        c = cfg()
+        v = valuta(self._ris("frecce R65 da revisionare", usati=[30] * 8, stato="da_revisionare"), c)
+        self.assertIsNone(v.revisione)
+        v = valuta(self._ris("carburatore R100 nuovo NOS", nuovi=[300] * 8), c)
+        self.assertEqual(v.stato, "nuovo")
+        self.assertIsNone(v.revisione)
+
+    def test_taratura_bing(self):
+        """Il caso reale: 9 coppie Bing 64/32 vendute, lotto da revisionare a 249 €."""
+        c = cfg()
+        ris = self._ris(BING, generici=VENDUTI_BING)
+        v = valuta(ris, c)
+        self.assertEqual(v.scelto, "cosi")
+        self.assertEqual(v.cosi.stima.rif_totale, 328)  # 25° percentile
+        self.assertEqual(v.revisione.stima.rif_totale, 566)  # 75° percentile
+        r = riepiloga([ris], c, 0, prezzo_richiesto=249)
+        self.assertAlmostEqual(r.massimo, 124, delta=2)
+        self.assertAlmostEqual(r.offerta_apertura, 75, delta=2)
+        self.assertLess(r.utile_al_richiesto, 0)
+        # taratura proposta: 40° percentile, ROI 30%, apertura 70%
+        c.imposta("stati", "quantile_da_revisionare", 40)
+        c.imposta("vendita", "roi_obiettivo_pct", 30)
+        c.imposta("vendita", "offerta_apertura_pct", 70)
+        valuta(ris, c)
+        r = riepiloga([ris], c, 0, prezzo_richiesto=249)
+        self.assertGreater(r.offerta_apertura, 100)
 
 
 class TestConfig(unittest.TestCase):

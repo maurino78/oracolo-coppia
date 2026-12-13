@@ -3,7 +3,9 @@
 Dai al programma la lista dei ricambi di un lotto (BMW boxer 2 valvole, R45–R100).
 Lui cerca su eBay.de ed eBay.it e ti dice, per ogni pezzo e per tutto il lotto:
 
-- **quanto vale davvero** (spedizione compresa, nuovo/NOS separato dall'usato);
+- **quanto vale davvero** (spedizione compresa), separando nuovo/NOS, revisionato, funzionante e
+  da revisionare, e confrontando le coppie solo con coppie e i pezzi singoli solo con singoli;
+- **se conviene revisionarlo** prima di venderlo (ricambi + tue ore) o venderlo così com'è;
 - **dove conviene venderlo** e a che prezzo mettere l'inserzione;
 - **quanto ti resta in tasca** dopo spedizione, commissioni eBay, imballo e tempo;
 - **quanto puoi pagare al massimo il lotto** e con quale offerta aprire la trattativa.
@@ -71,17 +73,25 @@ Il programma si ferma da solo a 4.500 e rilanciare lo stesso lotto nelle 12 ore 
 Apri `codici_esempio.csv` con Excel e salvalo con il nome **`codici.csv`**
 (*File → Salva con nome → CSV (delimitato dal separatore di elenco)*). Una riga per pezzo:
 
-| codice | descrizione | quantita | condizione |
-|---|---|---|---|
-| 11 12 1 335 060 | cilindro R90/6 | 2 | usato |
-| | testata sinistra R90S | 1 | usato |
-| | coppa olio R75/5 | 1 | nuovo |
+| codice | descrizione | quantita | condizione | classe | unita |
+|---|---|---|---|---|---|
+| 11 12 1 335 060 | cilindro R90/6 | 2 | funzionante | | pezzo |
+| | testata sinistra R90S | 1 | da_revisionare | | |
+| | coppa olio R75/5 | 1 | nuovo | | |
+| | coppia carburatori Bing 64/32 R80 | 1 | da_revisionare | | coppia |
 
 - **codice**: il codice BMW a 11 cifre, con o senza spazi. Se non c'è, lascia vuoto.
 - **descrizione**: in italiano, **sempre con il modello** (R90, R100RS, R75/5) e, se conta, il lato
   (destro/sinistro, anteriore/posteriore). Senza codice è la descrizione che guida la ricerca.
-- **quantita**: pezzi singoli (una coppia di ammortizzatori = 2).
-- **condizione** (facoltativa): `usato` o `nuovo` (vale anche `NOS`). Vuota = usato.
+  Scrivi anche le **sigle** se le sai (es. Bing `64/32/2030`): un 64/26 non verrà confuso con un 64/32.
+- **quantita**: quante unità (quante coppie, se l'unità è la coppia).
+- **condizione** (facoltativa): `nuovo` (o `NOS`), `revisionato`, `funzionante`, `da_revisionare`.
+  Se è vuota il programma la legge dalla descrizione ("da revisionare", "revisionato"...), altrimenti
+  vale `funzionante`. `usato` vale come funzionante.
+- **unita** (facoltativa): `pezzo`, `coppia` o `set`. Se è vuota: "coppia", "paio", "dx e sx" o due sigle
+  nella descrizione = coppia. Carburatori, cilindri, testate, collettori di scarico e ammortizzatori sono
+  **coppia** per abitudine, a meno che tu scriva il lato (destro/sinistro) o il codice BMW, che indicano
+  un pezzo singolo. **Le coppie non si dividono per 2**: una coppia si confronta solo con annunci di coppie.
 - Colonna facoltativa **classe** per l'ingombro: `P` piccolo, `M` medio, `G` grande, `X` ingombrante.
   Di solito non serve: il programma la deduce dal tipo di pezzo.
 
@@ -98,6 +108,8 @@ python boxer_stock.py                       analizza codici.csv
 python boxer_stock.py lotto_rossi.csv       analizza un altro file
 python boxer_stock.py --costi-lotto 150     con 150 € di costi per il ritiro
 python boxer_stock.py --demo                demo con dati finti
+python boxer_stock.py lotto.csv --offline   senza internet né chiavi: solo i tuoi venduti.csv
+python boxer_stock.py --prezzo-richiesto 249  confronta con il prezzo chiesto dal venditore
 python boxer_stock.py --storico 11121335060 andamento del prezzo di un pezzo
 python boxer_stock.py --help                tutte le opzioni
 ```
@@ -116,6 +128,10 @@ Sotto, una riga per pezzo, **dal più importante al meno importante**:
   da dove viene il prezzo e quanti annunci;
 - **Dove vendere** e a che prezzo mettere l'inserzione (più la spedizione);
 - **Fiducia**: *alta* = tanti dati o venduti veri; *bassa* = pochi annunci, controlla a mano;
+- per i pezzi revisionabili: **così com'è** (valore, netto, massimo) contro **revisionato** (valore da
+  revisionato − ricambi − tue ore) e quale **conviene**; nel conto del lotto entra quello che conviene;
+- se hai dato `--prezzo-richiesto`: di quanto il prezzo chiesto sta sopra o sotto il massimo e che utile
+  ti lascerebbe;
 - **verifica a mano**: link già pronti a venduti eBay.de/.it, Subito, Kleinanzeigen, Louis, Stark,
   RealOEM (modelli e codici sostituiti) e prezzo del nuovo BMW, più cosa è stato cercato e cosa scartato (e perché).
 
@@ -131,13 +147,23 @@ eBay non permette di scaricare i prezzi di **vendita** (vedi ANALISI.md). Quando
 "Venduti eBay.de" e vedi a quanto sono andati davvero alcuni pezzi, scrivili in **`venduti.csv`**:
 
 ```
-data;codice;descrizione;prezzo;spedizione;condizione;mercato;note
-2026-11-20;11 12 1 335 060;;155;9,90;usato;DE;venduti eBay
-2026-12-02;;testata sinistra R90S;190;12;usato;IT;mia vendita
+data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita
+2026-11-20;11 12 1 335 060;;155;9,90;funzionante;DE;venduti eBay;pezzo
+2026-12-02;;testata sinistra R90S;190;12;revisionato;IT;mia vendita;
+2026-12-13;;coppia carburatori Bing 64/32;566;;;;venduti eBay 90 gg;coppia
 ```
 
+- **condizione**: lo stato del pezzo venduto, se lo sai. Se la lasci vuota ("stato non indicato") e di quel
+  pezzo hai almeno 5 venduti, il programma usa il **25° percentile** per il da revisionare, la **mediana**
+  per il funzionante e il **75° percentile** per il revisionato (si cambia in `config.ini`, sezione `[stati]`).
+- **mercato**: `DE` o `IT`; vuoto = vale per tutti e due.
+- **unita**: `pezzo`, `coppia` o `set`; vuota = dalla descrizione o dal tipo di pezzo.
+- **descrizione**: per i pezzi senza codice basta il tipo di pezzo (es. "carburatori"): vale per tutti i
+  carburatori della stessa unità, purché modello e sigle, se li scrivi, siano compatibili
+  (un venduto "Bing 64/32" vale per un lotto "64/32/2030", non per un "64/26").
+
 Da quel momento quel pezzo viene valutato sui venduti veri. Scrivi anche le **tue** vendite.
-Per i pezzi senza codice usa **la stessa descrizione** che hai scritto in `codici.csv`, così il programma li riconosce.
+Con `--offline` puoi valutare un lotto **solo** con i venduti registrati, senza internet e senza chiavi.
 
 Inoltre, ogni volta che rilanci il programma, lo storico confronta gli annunci con l'ultima volta:
 quelli spariti sono quasi sempre venduti e diventano un secondo riferimento di prezzo.
@@ -147,10 +173,11 @@ Conviene rilanciare ogni tanto i pezzi che hai in magazzino.
 
 Se il report dice "pezzo non presente nel dizionario", aggiungilo a **`dizionario_extra.csv`**:
 ```
-italiano;tedesco;classe;escludi
-portatarga luminoso;Kennzeichenhalter|Kennzeichenträger;P;Beleuchtung
+italiano;tedesco;classe;escludi;unita
+portatarga luminoso;Kennzeichenhalter|Kennzeichenträger;P;Beleuchtung;pezzo
 ```
-(le varianti si separano con `|`; "escludi" sono parole che, se nel titolo, indicano un altro pezzo).
+(le varianti si separano con `|`; "escludi" sono parole che, se nel titolo, indicano un altro pezzo;
+"unita" facoltativa: `pezzo`, `coppia` o `set`, come si vende di solito).
 
 ---
 
@@ -167,6 +194,10 @@ Si apre con il Blocco note. Ogni voce è spiegata nel file. Le più importanti:
 | `minuti_per_pezzo`, `costo_orario` | quanto vale il tuo tempo | 20 min, 25 €/h |
 | `fattore_prezzo_venduto` | quanto si incassa rispetto al prezzo chiesto negli annunci | 0,85 |
 | `quota_vendita` | quanta parte del lotto pensi di vendere | 0,85 |
+| `offerta_apertura_pct` | offerta d'apertura in % del massimo | 60 |
+| `[stati]` | percentili per i venduti senza stato; valore di ogni stato rispetto al funzionante | 25° / 75°; nuovo 1,8 · revisionato 1,35 · da revisionare 0,55 |
+| `[revisione] tariffa_oraria` | la tua tariffa d'officina per lo scenario revisione | 35 €/h |
+| `[revisione_pezzi]` | ricambi € e ore per revisionare UN pezzo (la coppia vale doppio) | carburatore 45 € + 2,5 h ... |
 
 ---
 
@@ -197,7 +228,9 @@ Si apre con il Blocco note. Ogni voce è spiegata nel file. Le più importanti:
 | `ebay_chiavi.txt` | le tue chiavi eBay (da creare, **non condividerlo**) |
 | `report\` | i report HTML e CSV (uno per ogni analisi) |
 | `dati\` | storico dei prezzi (`storico.sqlite`) e registro errori |
+| `lotto_bing_r65.csv` | il lotto di prova della taratura (coppia Bing R65) |
 | `ANALISI.md` | perché il programma è fatto così e cosa è possibile con eBay |
-| `boxer_stock.py`, `boxerstock\`, `tests\` | il programma e i suoi test (`avvia.bat` → 6) |
+| `SPECIFICHE.md` | le specifiche complete del programma (formule, file, opzioni) |
+| `boxer_stock.py`, `boxerstock\`, `tests\` | il programma e i suoi test (`avvia.bat` → 6; `avvia.bat` → 7 = senza internet) |
 
 Per fare una copia di sicurezza dello storico basta copiare la cartella `dati`.

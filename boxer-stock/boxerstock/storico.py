@@ -5,7 +5,7 @@ Cosa si salva (il minimo indispensabile):
 - annunci_visti: id annuncio, prezzo, spedizione, condizione, paese, prima/ultima volta visto.
   Niente titoli, foto o venditori. Serve a capire quali annunci SPARISCONO tra un controllo e
   l'altro: sono (quasi sempre) venduti, e il loro prezzo è il dato più vicino al venduto reale;
-- venduti: i prezzi di vendita reali che registri tu in venduti.csv;
+- vendite: i prezzi di vendita reali che registri tu in venduti.csv (con stato e unità);
 - cache: risposte API recenti (con titoli), cancellate dopo 'cache_ore' ore;
 - chiamate: contatore giornaliero delle chiamate API, per non sforare il limite.
 """
@@ -34,10 +34,10 @@ CREATE TABLE IF NOT EXISTS annunci_visti (
     primo_visto TEXT, ultimo_visto TEXT, stato TEXT DEFAULT 'attivo', data_sparito TEXT,
     PRIMARY KEY (item_id, mercato, chiave)
 );
-CREATE TABLE IF NOT EXISTS venduti (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, chiave TEXT NOT NULL, mercato TEXT,
-    condizione TEXT, prezzo REAL, spedizione REAL, note TEXT,
-    UNIQUE (data, chiave, mercato, condizione, prezzo, spedizione)
+CREATE TABLE IF NOT EXISTS vendite (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, chiave TEXT NOT NULL, descrizione TEXT,
+    mercato TEXT, stato TEXT, unita TEXT, prezzo REAL, spedizione REAL, note TEXT,
+    UNIQUE (data, chiave, descrizione, mercato, stato, unita, prezzo, spedizione, note)
 );
 CREATE TABLE IF NOT EXISTS cache (
     query TEXT NOT NULL, mercato TEXT NOT NULL, data TEXT NOT NULL, json TEXT NOT NULL,
@@ -141,13 +141,14 @@ class Storico:
 
     # ------------------------------------------------------------ venduti registrati a mano
     def importa_venduti(self, venduti, chiave_da) -> int:
+        """chiave_da(venduto) -> chiave ('c:codice' oppure 'v:tipo di pezzo')."""
         nuovi = 0
         for v in venduti:
             try:
                 c = self.db.execute(
-                    "INSERT OR IGNORE INTO venduti(data,chiave,mercato,condizione,prezzo,spedizione,note)"
-                    " VALUES (?,?,?,?,?,?,?)",
-                    (v.data, chiave_da(v.codice, v.descrizione), v.mercato, v.condizione, v.prezzo,
+                    "INSERT OR IGNORE INTO vendite(data,chiave,descrizione,mercato,stato,unita,prezzo,spedizione,note)"
+                    " VALUES (?,?,?,?,?,?,?,?,?)",
+                    (v.data, chiave_da(v), v.descrizione, v.mercato, v.condizione, v.unita, v.prezzo,
                      v.spedizione, v.note))
                 nuovi += c.rowcount
             except sqlite3.Error:
@@ -155,16 +156,18 @@ class Storico:
         self.db.commit()
         return nuovi
 
-    def venduti(self, chiave: str, mercato: str, cond: str, adesso: datetime, giorni: int) -> List[float]:
+    def vendite(self, chiave: str, mercato: str, adesso: datetime, giorni: int) -> List[tuple]:
+        """(descrizione, unita, stato, totale) dei venduti registrati per quella chiave e mercato
+        (mercato 'TUTTI' vale per entrambi). Senza data valgono sempre."""
         righe = self.db.execute(
-            "SELECT data, prezzo, spedizione FROM venduti WHERE chiave=? AND mercato=? AND condizione=?",
-            (chiave, mercato, cond)).fetchall()
+            "SELECT data, descrizione, unita, stato, prezzo, spedizione FROM vendite"
+            " WHERE chiave=? AND (mercato=? OR mercato='TUTTI')", (chiave, mercato)).fetchall()
         limite = adesso - timedelta(days=giorni)
         out = []
-        for data, prezzo, sped in righe:
+        for data, descr, unita, stato, prezzo, sped in righe:
             dt = _data_flessibile(data)
             if dt is None or dt >= limite:
-                out.append(prezzo + (sped or 0))
+                out.append((descr, unita, stato, prezzo + (sped or 0)))
         return out
 
     # ------------------------------------------------------------ cache

@@ -39,16 +39,25 @@ echo    3  Verifica le chiavi eBay
 echo    4  Storico prezzi di un pezzo
 echo    5  Apri la cartella dei report
 echo    6  Esegui i test
-echo    7  Esci
+echo    7  Analizza codici.csv SENZA internet (solo venduti.csv)
+echo    8  Esci
 echo.
-choice /c 1234567 /n /m "  Scegli un numero: "
-if errorlevel 7 exit /b
+choice /c 12345678 /n /m "  Scegli un numero: "
+if errorlevel 8 exit /b
+if errorlevel 7 goto offline
 if errorlevel 6 goto test
 if errorlevel 5 goto cartella
 if errorlevel 4 goto storico
 if errorlevel 3 goto chiavi
 if errorlevel 2 goto demo
 if errorlevel 1 goto analizza
+
+:offline
+if not exist codici.csv goto analizza
+%PY% boxer_stock.py codici.csv --offline
+echo.
+pause
+goto menu
 
 :analizza
 if not exist codici.csv (

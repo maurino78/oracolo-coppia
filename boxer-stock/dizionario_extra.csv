@@ -1,4 +1,5 @@
-italiano;tedesco;classe;escludi
+italiano;tedesco;classe;escludi;unita
 # Aggiungi qui i pezzi che il programma non conosce. Separa le varianti con |
-# classe: P piccolo, M medio, G grande, X ingombrante. Esempio:
+# classe: P piccolo, M medio, G grande, X ingombrante.
+# unita (facoltativa): pezzo, coppia o set = come si vende di solito. Esempio:
 # portatarga luminoso;Kennzeichenhalter|Kennzeichenträger;P;Beleuchtung

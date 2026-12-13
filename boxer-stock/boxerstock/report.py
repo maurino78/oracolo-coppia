@@ -13,6 +13,7 @@ from .analisi import RisultatoRiga
 from .config import NOME_CLASSE
 from .economia import Riepilogo
 from .ricerca import MERCATI, NOME_MERCATO, SIGLA_MERCATO, Ricerca, riassumi_scarti
+from .stati import NOME_STATO, STATI
 from .testo import codice_spaziato, euro
 
 e = html.escape
@@ -96,7 +97,7 @@ def _cella_mercato(ris: RisultatoRiga, m: str) -> str:
     if dm.errore and not dm.accettati:
         return '<span class="note">errore: {}</span>'.format(e(dm.errore[:80]))
     s = v.mercati.get(m) if v else None
-    cond = v.condizione if v else "usato"
+    cond = v.stato if v else "funzionante"
     st = dm.stats.get(cond)
     righe = []
     if s:
@@ -110,11 +111,14 @@ def _cella_mercato(ris: RisultatoRiga, m: str) -> str:
         trend = _freccia(st.mediana, dm.precedente.get(cond))
         if trend:
             righe.append('<span class="piccolo">{}</span>'.format(e(trend)))
-    altra = "nuovo" if cond == "usato" else "usato"
-    sa = dm.stats.get(altra)
-    if sa:
-        righe.append('<span class="piccolo">{}: mediana {} ({})</span>'.format(
-            "nuovo/NOS" if altra == "nuovo" else "usato", euro(sa.mediana), sa.n))
+    for altra in STATI:
+        sa = dm.stats.get(altra)
+        if altra != cond and sa:
+            righe.append('<span class="piccolo">{}: mediana {} ({})</span>'.format(
+                NOME_STATO[altra], euro(sa.mediana), sa.n))
+    nv = sum(len(x) for x in dm.venduti.values())
+    if nv:
+        righe.append('<span class="piccolo">venduti registrati: {}</span>'.format(nv))
     if dm.spariti_oggi:
         righe.append('<span class="piccolo">{} annunci spariti dall\'ultimo controllo</span>'.format(dm.spariti_oggi))
     return "<br>".join(righe)
@@ -137,6 +141,22 @@ def _dettagli_ricerca(ris: RisultatoRiga) -> str:
     return "<br>".join(parti)
 
 
+def _scenari_html(v) -> str:
+    """Confronto così com'è / revisionato per i pezzi revisionabili."""
+    if not v.revisione or not v.cosi:
+        return ""
+    c, rv = v.cosi, v.revisione
+    parti = []
+    if c.stima:
+        parti.append("così com'è: vale {}, netto {}, max {}".format(
+            euro(c.stima.rif_totale), euro(c.netto_unit), euro(c.max_riga)))
+    if rv.stima:
+        parti.append("revisionato: vale {} − revisione {} = netto {}, max {}".format(
+            euro(rv.stima.rif_totale), euro(rv.costo_revisione_unit), euro(rv.netto_unit), euro(rv.max_riga)))
+    parti.append("<b>conviene {}</b>".format("revisionarlo" if v.scelto == "revisionato" else "venderlo così com'è"))
+    return '<br><span class="piccolo">' + "<br>".join(parti) + "</span>"
+
+
 def _riga_html(i: int, ris: RisultatoRiga) -> str:
     r, ric, v = ris.riga, ris.ricerca, ris.valutazione
     classi = []
@@ -148,8 +168,9 @@ def _riga_html(i: int, ris: RisultatoRiga) -> str:
         classi.append("vuota")
     titolo = e(codice_spaziato(ric.codice)) if ric.codice else e(ric.descrizione)
     sotto = e(ric.descrizione) if ric.codice and ric.descrizione else ("ricerca per descrizione" if not ric.codice else "")
-    cond = v.condizione if v else (r.condizione or "")
-    info = '{} · {} · {}'.format(e(cond), NOME_CLASSE.get(ric.classe, ric.classe), "x{}".format(r.quantita))
+    cond = v.stato if v else (ric.stato or r.condizione or "")
+    info = '{} · {} · {} · {}'.format(e(NOME_STATO.get(cond, cond)), e(ric.unita),
+                                     NOME_CLASSE.get(ric.classe, ric.classe), "x{}".format(r.quantita))
     pezzo = '<span class="pz">{}</span><br><span class="piccolo">{}</span><br><span class="piccolo">{}</span>'.format(
         titolo, sotto, info)
 
@@ -158,8 +179,10 @@ def _riga_html(i: int, ris: RisultatoRiga) -> str:
         if v.diff_de_it_pct is not None:
             dove += '<br><span class="piccolo">DE {:+.0f}% rispetto a IT</span>'.format(v.diff_de_it_pct)
         s = v.stima
-        dove += '<br><span class="piccolo">metti in vendita a {} + sped. {}</span>'.format(
-            euro(s.prezzo_articolo), euro(s.costi["spedizione"]))
+        dove += '<br><span class="piccolo">metti in vendita a {} + sped. {}{}</span>'.format(
+            euro(s.prezzo_articolo), euro(s.costi["spedizione"]),
+            " (da revisionato)" if v.scelto == "revisionato" else "")
+        dove += _scenari_html(v)
         netto = euro(v.netto_unit)
         mx = "in blocco" if v.blocco else euro(v.max_riga)
         fid = '<span class="b {0}">{0}</span>'.format(v.fiducia)
@@ -201,6 +224,12 @@ def scrivi_html(percorso: str, risultati: List[RisultatoRiga], riep: Riepilogo, 
          '<header><h1>Valutazione lotto ricambi BMW boxer{}</h1><p>{} · file: {} · {}</p></header><main>'.format(
              '<span class="demo">DEMO – dati finti</span>' if info.get("demo") else "",
              e(info.get("data", "")), e(info.get("file", "")), e(info.get("fonte", "")))]
+    if riep.prezzo_richiesto is not None:
+        diff = riep.prezzo_richiesto - riep.massimo
+        carte.insert(2, ("Prezzo richiesto", euro(riep.prezzo_richiesto),
+                         "{} {} il massimo · utile {} ({:.0f}%)".format(
+                             euro(abs(diff)), "SOPRA" if diff > 0 else "sotto", euro(riep.utile_al_richiesto),
+                             riep.rendimento_al_richiesto_pct), False))
     h.append('<div class="cards">')
     for t, v, s, big in carte:
         h.append('<div class="card{}"><div class="t">{}</div><div class="v">{}</div><div class="s">{}</div></div>'.format(
@@ -232,17 +261,25 @@ def scrivi_html(percorso: str, risultati: List[RisultatoRiga], riep: Riepilogo, 
 
     h.append('<div class="box"><h2>Come è calcolato</h2><ul>'
              '<li><b>Prezzo realizzabile</b>: quanto paga l\'acquirente, spedizione compresa. Fonte, dalla più affidabile: '
-             'tuoi venduti (venduti.csv) → annunci spariti tra due controlli → annunci attivi × {fv:.2f}.</li>'
+             'tuoi venduti (venduti.csv) → annunci spariti tra due controlli → annunci attivi × {fv:.2f}. '
+             'Ogni stato (nuovo, revisionato, funzionante, da revisionare) ha prezzi suoi; se i venduti non dicono lo '
+             'stato, il da revisionare vale il {qd:.0f}° percentile, il funzionante la mediana, il revisionato il '
+             '{qr:.0f}° percentile.</li>'
+             '<li><b>Revisione</b>: per i pezzi revisionabili si confronta il valore così com\'è con il valore da '
+             'revisionato meno ricambi e ore (tariffa {tar:.0f} €/h) e si tiene il più conveniente.</li>'
              '<li><b>Netto per pezzo</b>: prezzo realizzabile − spedizione reale dall\'Italia − imballo − commissioni eBay '
              '({prof}) − resi {resi:.0f}% − tempo ({min:.0f} min a {ora:.0f} €/h).</li>'
              '<li><b>Massimo da pagare</b>: considera che si vende l\'{qv:.0f}% dei pezzi (meno se i dati sono pochi o i pezzi '
              'uguali sono tanti), IVA in regime «{reg}», costi fissi del lotto {fissi}, e lascia almeno il {roi:.0f}% di '
              'rendimento sul prezzo pagato.</li>'
              '<li>Righe gialle: cercate per descrizione (meno precise). Righe grigie: da vendere in blocco.</li>'
-             '<li>Annunci all\'asta esclusi; coppie divise per 2; doppioni e stesso annuncio su .de e .it contati una volta.</li>'
+             '<li>Annunci all\'asta esclusi; una coppia si confronta solo con coppie e un pezzo singolo solo con singoli; '
+             'doppioni e stesso annuncio su .de e .it contati una volta.</li>'
              '</ul><p class="piccolo">Stime, non garanzie. Le regole fiscali (regime del margine, IVA, forfettario) vanno '
              'verificate con il commercialista. IVA stimata al prezzo massimo: {iva}.</p></div>'.format(
                  fv=cfg.f("vendita", "fattore_prezzo_venduto"), prof=cfg.profilo,
+                 qd=cfg.f("stati", "quantile_da_revisionare"), qr=cfg.f("stati", "quantile_revisionato"),
+                 tar=cfg.f("revisione", "tariffa_oraria"),
                  resi=cfg.f("vendita", "resi_pct"), min=cfg.f("vendita", "minuti_per_pezzo"),
                  ora=cfg.f("vendita", "costo_orario"), qv=cfg.f("vendita", "quota_vendita") * 100, reg=regime,
                  fissi=euro(riep.costi_fissi), roi=roi, iva=euro(riep.iva_al_massimo)))
@@ -257,17 +294,19 @@ def _num(v: Optional[float]) -> str:
 
 
 def scrivi_csv(percorso: str, risultati: List[RisultatoRiga]) -> None:
-    intest = ["riga", "codice", "descrizione", "quantita", "condizione", "classe"]
+    intest = ["riga", "codice", "descrizione", "quantita", "stato", "unita", "classe"]
     for m in ("DE", "IT"):
         intest += [m + "_annunci", m + "_mediana_annunci", m + "_prezzo_realizzabile", m + "_netto", m + "_fonte"]
-    intest += ["mercato_migliore", "diff_DE_su_IT_pct", "netto_pezzo", "fiducia", "max_riga", "in_blocco", "note"]
+    intest += ["mercato_migliore", "diff_DE_su_IT_pct", "netto_pezzo", "fiducia", "max_riga", "in_blocco",
+               "scenario", "max_cosi_com_e", "valore_revisionato", "costo_revisione", "netto_revisionato",
+               "max_revisionato", "note"]
     with open(percorso, "w", encoding="utf-8-sig", newline="") as fh:
         w = csv.writer(fh, delimiter=";")
         w.writerow(intest)
         for ris in risultati:
             r, ric, v = ris.riga, ris.ricerca, ris.valutazione
-            cond = v.condizione if v else r.condizione
-            riga = [r.numero, ric.codice, ric.descrizione, r.quantita, cond, ric.classe]
+            cond = v.stato if v else (ric.stato or r.condizione)
+            riga = [r.numero, ric.codice, ric.descrizione, r.quantita, cond, ric.unita, ric.classe]
             for m in MERCATI:
                 dm = ris.mercati.get(m)
                 st = dm.stats.get(cond) if dm else None
@@ -277,6 +316,13 @@ def scrivi_csv(percorso: str, risultati: List[RisultatoRiga]) -> None:
             riga += [SIGLA_MERCATO.get(v.migliore, "") if v and v.migliore else "",
                      _num(v.diff_de_it_pct) if v else "", _num(v.netto_unit if v and v.migliore else None),
                      v.fiducia if v else "nessuna", _num(v.max_riga if v else None),
-                     "si" if v and v.blocco else "no",
+                     "si" if v and v.blocco else "no"]
+            rv = v.revisione if v else None
+            riga += [("revisionato" if v.scelto == "revisionato" else "cosi") if v and v.migliore else "",
+                     _num(v.cosi.max_riga if v and v.cosi and v.cosi.migliore else None),
+                     _num(rv.stima.rif_totale if rv and rv.stima else None),
+                     _num(rv.costo_revisione_unit if rv else None),
+                     _num(rv.netto_unit if rv and rv.stima else None),
+                     _num(rv.max_riga if rv and rv.stima else None),
                      " | ".join(list(r.avvisi) + list(ric.avvisi) + (list(v.note) if v else []))]
             w.writerow(riga)

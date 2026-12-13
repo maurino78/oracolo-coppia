@@ -1,0 +1,147 @@
+# Boxer Stock 2.1 – specifiche
+
+Valutazione di lotti di ricambi BMW boxer 2 valvole (R45–R100), usati e NOS, da rivendere su eBay.de ed eBay.it.
+Risponde a: **quanto vale ogni pezzo, dove venderlo, quanto resta netto, quanto pagare al massimo il lotto e con che offerta aprire**.
+
+## 1. Requisiti e vincoli
+
+| Voce | Specifica |
+|---|---|
+| Sistema | Windows (funziona anche su Linux/macOS) |
+| Python | 3.8 o più recente; solo libreria standard (urllib, sqlite3, csv, configparser, statistics, unittest) |
+| Dati di mercato | solo **eBay Browse API** ufficiale (`item_summary/search`, annunci attivi, OAuth client credentials) |
+| Niente scraping | Subito, Kleinanzeigen, pagine HTML eBay, Louis, Stark: solo **link da aprire a mano** |
+| Venduti | eBay non dà accesso ai prezzi di vendita (Finding API chiusa il 4/2/2025, Marketplace Insights riservata): si usano venduti **registrati da te** e annunci **spariti** tra due controlli |
+| Lingua | interfaccia, messaggi e report in italiano |
+| Dati salvati | SQLite locale; venditori anonimizzati (hash), niente titoli nello storico permanente |
+
+## 2. File
+
+| File | Contenuto |
+|---|---|
+| `codici.csv` | `codice;descrizione;quantita;condizione;classe;unita` (solo codice o descrizione obbligatori; intestazioni riconosciute anche in altro ordine e con sinonimi; separatore `;` `,` o tab; UTF-8 o cp1252) |
+| `venduti.csv` | `data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita` (le ultime colonne si possono omettere) |
+| `dizionario_extra.csv` | `italiano;tedesco;classe;escludi;unita` (varianti separate da `\|`) |
+| `config.ini` | tutti i parametri, commentati; valori mancanti = predefiniti |
+| `ebay_chiavi.txt` | `client_id=…` / `client_secret=…` (oppure variabili d'ambiente `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`); escluso da git |
+| `dati/storico.sqlite` | storico prezzi, annunci visti, venduti, cache, contatore chiamate |
+| `report/report_AAAAMMGG_HHMM.html/.csv` | report per browser/telefono e per Excel |
+
+### Valori delle colonne
+- **condizione** (stato): `nuovo` (NOS, new, neu), `revisionato`, `funzionante`, `da_revisionare` (bastler, da sistemare). `usato` = funzionante nelle righe del lotto, "stato non indicato" nei venduti. Vuota → dalla descrizione, poi `condizione_predefinita` (funzionante).
+- **unita**: `pezzo`, `coppia`, `set`. Vuota → dalla descrizione ("coppia", "paio", "Paar", "dx e sx", "links und rechts", due sigle diverse, "set/kit/serie" = coppia per i pezzi che vanno in coppia) → dal dizionario. Codice BMW o lato destro/sinistro → pezzo.
+- **classe** (ingombro per spedizione/imballo): `P` piccolo, `M` medio, `G` grande, `X` ingombrante; vuota → dal dizionario.
+- **mercato** (venduti): `DE`, `IT`, vuoto = entrambi.
+
+## 3. Riconoscimento del pezzo
+
+- **Codice BMW** (11 cifre, con o senza spazi/punti): ricerca per codice, accettato anche con le ultime 7 cifre o con separatori.
+- **Descrizione**: dizionario di ~140 voci italiano→tedesco (con umlaut e varianti ae/oe/ue, plurali), vince la corrispondenza che **inizia per prima** ("paraolio albero motore" = paraolio). Pezzi sconosciuti: parole libere + avviso.
+- **Modelli**: R45…R100, varianti (R90/6, R90S, R80G/S, R100RS…), intervalli "R45–R100"; R90 non trova R900RT/R1100.
+- **Lato**: destro/sinistro/anteriore/posteriore (rechts/links/vorne/hinten, dx/sx); lato opposto scartato.
+- **Sigle** (es. `64/32/2030`): annunci con sigla incompatibile scartati ("sigla diversa"); con ≥3 annunci che riportano la sigla si tengono solo quelli.
+- **Unità di vendita** (coppie/set): pezzi in coppia per abitudine: carburatore, cilindro, testata, collettore di scarico, ammortizzatore. **Una coppia si confronta solo con coppie, un singolo solo con singoli; nessuna divisione per 2.**
+
+## 4. Filtro degli annunci
+
+Scartati, con motivo riportato nel report: pezzo diverso / accessorio (guarnizioni, viti, kit riparazione…), modello diverso, lato opposto, sigla diversa, unità diversa, "Suche/cerco/compro", aste, **rotti** (kaputt, gebrochen, gerissen, rotto), doppioni (stesso venditore + titolo + prezzo), stesso annuncio visto da .de e .it contato una volta. Prezzo = prezzo + spedizione verso quel mercato (stimata con la mediana se manca).
+
+### Stati dal titolo (il titolo vale più della condizione eBay)
+| Stato | Parole (DE / IT / EN) e condizioni eBay |
+|---|---|
+| nuovo | condizione 1000/1500/1750; senza condizione: NOS, neu OVP, Neuteil, nuovo |
+| da_revisionare | für Bastler, zum Überholen, überholungsbedürftig, unüberholt, nicht überholt, defekt, als Ersatzteil, Scheunenfund / da revisionare, da sistemare, da restaurare, per ricambi / for parts; condizione 7000 |
+| revisionato | überholt, generalüberholt, revidiert, restauriert, instandgesetzt / revisionato, restaurato, rigenerato / overhauled, rebuilt; condizioni 2000–2500 |
+| funzionante | tutto il resto (funktionsfähig, getestet, funzionante…) |
+| scartato | kaputt, gebrochen, gerissen, rotto, crepato |
+
+Statistiche (n, min, quartili, mediana, max, fuori scala con IQR da 5 annunci) **separate per stato e mercato**.
+
+## 5. Prezzo realizzabile (per stato, per mercato)
+
+In ordine di priorità, per lo stato della riga:
+1. **venduti registrati** dello stesso stato → mediana (fiducia alta da 3 venduti, altrimenti media);
+2. **venduti senza stato** (≥ `min_venduti_quantili` = 5) → percentile: da revisionare `quantile_da_revisionare` (25°), funzionante mediana, revisionato `quantile_revisionato` (75°); fiducia media. Con meno di 5 venduti senza stato: valgono come funzionante;
+3. **annunci spariti** dello stesso stato (≥3) → mediana × `fattore_prezzo_spariti` (0,95);
+4. **annunci attivi** dello stesso stato → mediana × `fattore_prezzo_venduto` (0,85); fiducia da numero e dispersione;
+5. **altri stati** → prezzo della fonte migliore × (fattore stato / fattore stato fonte) con `[stati]`: nuovo 1,8 · revisionato 1,35 · funzionante 1 · da revisionare 0,55; fiducia un livello sotto.
+
+I venduti valgono per la riga se: stessa chiave (codice, oppure tipo di pezzo), stessa unità, modello e sigle compatibili (un venduto "64/32" vale per "64/32/2030"; senza modello vale per tutti), mercato uguale o "entrambi", entro `giorni_venduti` (365).
+
+## 6. Conti per unità venduta
+
+```
+netto = prezzo realizzabile − spedizione reale dall'Italia (classe, mercato) − imballo
+        − commissioni eBay − resi (3%) − tempo (20 min × 25 €/h)
+```
+Commissioni professionali (dic. 2026): eBay.it 12% + 0,35 €/ordine + 0,35% adeguamento normativo; eBay.de 12% fino a 990 € e 3% oltre + 0,35 € (≤10 €) / 0,45 €; IVA sulle commissioni configurabile. Profilo privato: 0.
+
+**Mercato migliore** = netto × fiducia (alta 1 · media 0,9 · bassa 0,7) più alto.
+**Probabilità di vendita** = `quota_vendita` (0,85) × fiducia; oltre `pezzi_pieno_valore` (2) pezzi uguali × 0,6.
+Netto < `soglia_inserzione_singola` (8 €) → "vendi in blocco", escluso dal massimo.
+
+## 7. Scenario revisione
+
+Per le righe *da revisionare* o *funzionanti* il cui tipo di pezzo è in `[revisione_pezzi]`:
+```
+costo revisione = (ricambi + ore × tariffa_oraria) × pezzi per unità (coppia = 2)
+netto revisionato = netto al prezzo da revisionato − costo revisione
+```
+Predefiniti per UN pezzo (ricambi €, ore): carburatore 45/2,5 · cilindro 30/1,5 · testata 80/4 · pinza freno 25/1 · pompa freno 25/1 · motorino avviamento 25/1,5 · alternatore 30/1,5 · ammortizzatore 60/1,5 · forcella 50/3 · cambio 120/6 · coppia conica 100/5; `tariffa_oraria` 35 €/h.
+Il report mostra **così com'è** (valore, netto, massimo) e **revisionato** (valore − revisione = netto, massimo) e dice **quale conviene**; nel lotto entra lo scenario con il massimo più alto.
+
+## 8. Massimo da pagare e offerta
+
+```
+netto atteso = Σ probabilità × netto        incasso atteso = Σ probabilità × prezzo
+IVA: margine = (incasso − prezzo pagato) × 22/122 · ordinario = incasso × 22/122 · forfettario/privato = 0
+utile(C) = netto atteso − IVA(C) − C − costi fissi del lotto
+massimo = C tale che utile(C) = roi_obiettivo (40%) × C       (bisezione)
+offerta d'apertura = massimo × offerta_apertura_pct (60%)
+```
+Con `--prezzo-richiesto`: differenza dal massimo, utile e rendimento pagando il prezzo chiesto.
+
+## 9. Riga di comando
+
+| Opzione | Effetto |
+|---|---|
+| `[file]` | lista del lotto (predefinito `codici.csv`) |
+| `--demo` | dati finti, senza internet e senza chiavi (due passaggi per mostrare storico e spariti) |
+| `--offline` | senza internet e senza chiavi: solo venduti registrati e storico |
+| `--prezzo-richiesto EURO` | confronta con il prezzo chiesto dal venditore |
+| `--costi-lotto EURO` | costi fissi per prendere il lotto |
+| `--profilo professionale\|privato`, `--roi PCT` | sovrascrivono `config.ini` |
+| `--config FILE`, `--senza-cache`, `--no-apri` | file di configurazione, ignora cache, non aprire il browser |
+| `--verifica-chiavi` | prova le chiavi eBay |
+| `--storico CODICE_O_TESTO` | andamento dei prezzi di un pezzo |
+
+`avvia.bat`: menu 1 analizza · 2 demo · 3 verifica chiavi · 4 storico · 5 cartella report · 6 test · 7 analizza senza internet · 8 esci; si può trascinare un CSV sull'icona.
+
+## 10. API eBay e robustezza
+
+Token OAuth rinnovato da solo (anche dopo 401 a metà lotto); 4 tentativi con attesa 2/4/8 s e rispetto di `Retry-After`; limite giornaliero (4.500 di 5.000) con contatore; cache 12 ore; fino a 200 annunci per ricerca, avviso se troncati. Errori di rete, chiavi, limite, file, codifiche, separatori, colonne: messaggi in italiano; un errore su una riga non ferma il lotto; il report si produce sempre. Codici di uscita: 0 ok, 1 problemi parziali, 2 errore di ingresso/config/chiavi, 3 errore imprevisto (dettagli in `dati/boxer_stock.log`).
+
+## 11. Report
+
+HTML in un file unico, leggibile da telefono (righe a schede sotto 820 px): riquadri massimo, offerta d'apertura, prezzo richiesto, utile, valore, netto, pezzi; avvisi; una riga per pezzo ordinata per massimo con stato e unità, prezzi DE/IT con fonte, annunci per stato, trend rispetto al controllo precedente, venduti registrati, dove vendere e prezzo d'inserzione, confronto così com'è/revisionato, fiducia, note, link per verifica a mano (venduti eBay.de/.it, Subito, Kleinanzeigen, Louis, Stark, RealOEM, prezzo nuovo BMW) e motivi degli scarti. CSV per Excel (`;`, UTF-8 con BOM) con le stesse colonne più quelle degli scenari.
+
+## 12. Test
+
+91 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline.
+
+## 13. Prova di taratura (13/12/2026)
+
+Venduti reali di coppie Bing 64/32 (eBay, 90 giorni, stato non indicato): 743, 728, 566, 491, 426, 417, 328, 289, 185 €.
+Lotto: *coppia Bing 64/32/2030 + 64/32/2040 R65, da revisionare, completa, pistoni di ricambio inclusi*, richiesti 249 €.
+
+| Passaggio | Valore |
+|---|---|
+| prezzo da revisionare (25° percentile) | 328 € |
+| netto per coppia (eBay.it, −71 € di costi) | 257 € |
+| netto atteso (× 0,85 × 0,9 fiducia media) | 197 € |
+| **massimo da pagare** (IVA margine, ROI 40%) | **124 €** |
+| **offerta d'apertura** (60%) | **75 €** |
+| scenario revisionato (75° percentile 566 € − 265 € di revisione) | massimo 58 € → conviene così com'è |
+| pagando 249 € | utile −52 € |
+
+Variante proposta (non applicata ai predefiniti): `quantile_da_revisionare = 40`, `roi_obiettivo_pct = 30`, `offerta_apertura_pct = 70` → massimo 177 €, apertura 124 €; con anche `quota_vendita = 0,95` → 198 € / 138 €.

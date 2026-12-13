@@ -83,7 +83,7 @@ _VOCI = [
     ("sensore hall|pick up accensione", "hallgeber|impulsgeber|hallsensor", "P", ""),
     ("candela", "zündkerze|zündkerzen", "P", "stecker|kabel|pipetta|schlussel|chiave"),
     ("pipetta candela|cavo candela", "zündkerzenstecker|kerzenstecker|zündkabel", "P", ""),
-    ("carburatore", "vergaser", "M",
+    ("carburatore|carburatori bing|bing", "vergaser|bing vergaser", "M",
      "dichtung|düse|dusen|schwimmer|nadel|membran|reparatursatz|reparatur|rep satz|gummi|"
      "ansaugstutzen|galleggiante|spillo|getto|membrana|kit|deckel|zug|seilzug|cavo|nadeldusen|"
      "flansch|halter|synchron|sync"),
@@ -222,12 +222,16 @@ ESCLUSIONI_GENERALI = [
     "dado", "stehbolzen", "prigionier", "aufkleber", "adesiv", "decal", "sticker", "modellbau", "modellin",
     "miniatur", "spielzeug", "prospekt", "brochure", "handbuch", "manuale", "anleitung", "werkstatthandbuch",
     "poster", "schlusselanhanger", "portachiav", "shirt", "maglietta", "abzieher", "estrattor", "werkzeug",
-    "attrezz", "suche", "cerco", "defekt", "difettos", "rotto", "rotta", "kaputt", "bastler", "reparatursatz",
+    "attrezz", "suche", "cerco", "reparatursatz",
     "rep-satz", "nachbau", "replica", "imitation", "abdeckung", "cover", "kappe", "staub", "faltenbalg",
     "soffietto",
 ]
-# parole che indicano annunci di ricerca/difettosi: si applicano anche alle ricerche per codice
-ESCLUSIONI_SEMPRE = ["suche", "cerco", "defekt", "difettos", "kaputt", "bastler", "per ricambi"]
+# annunci di chi CERCA il pezzo: scartati sempre, anche nelle ricerche per codice.
+# (difettosi e "für Bastler" non si scartano più: diventano lo stato "da revisionare")
+ESCLUSIONI_SEMPRE = ["suche", "cerco", "compro", "kaufe"]
+
+# pezzi che di solito si comprano e si vendono in coppia (destro + sinistro)
+UNITA_COPPIA = {"carburatore", "cilindro", "testata", "collettore di scarico", "ammortizzatore"}
 
 LATI = {
     "destro": ["destro", "destra", "destri", "destre", "dx", "rechts", "rechter", "rechte", "rechtes", "re", "right"],
@@ -283,6 +287,7 @@ class Voce:
     regex: Optional[Pattern] = None
     query_tedesca: str = ""  # con gli umlaut, così come si scrive (Ölwanne)
     query_italiana: str = ""
+    unita: str = "pezzo"  # unità di vendita abituale: pezzo / coppia / set
 
     @property
     def nome(self) -> str:
@@ -302,7 +307,7 @@ class Voce:
         return self
 
 
-def _crea_voce(it: str, de: str, classe: str, escl: str) -> Voce:
+def _crea_voce(it: str, de: str, classe: str, escl: str, unita: str = "") -> Voce:
     forme_it = []
     for f in it.split("|"):
         f = normalizza(f)
@@ -330,6 +335,10 @@ def _crea_voce(it: str, de: str, classe: str, escl: str) -> Voce:
     voce = Voce(forme_it, forme_de, classe, escl_l)
     voce.query_tedesca = originali_de[0] if originali_de else ""
     voce.query_italiana = normalizza(it.split("|")[0])
+    if unita in ("pezzo", "coppia", "set"):
+        voce.unita = unita
+    elif voce.italiano and voce.italiano[0] in UNITA_COPPIA:
+        voce.unita = "coppia"
     return voce.compila()
 
 
@@ -375,7 +384,7 @@ def lati_in(testo: str) -> List[str]:
 
 
 def carica_extra(percorso: str) -> Tuple[List[Voce], List[str]]:
-    """Legge dizionario_extra.csv (italiano;tedesco;classe;escludi). Restituisce (voci, avvisi)."""
+    """Legge dizionario_extra.csv (italiano;tedesco;classe;escludi;unita). Restituisce (voci, avvisi)."""
     voci, avvisi = [], []
     if not percorso or not os.path.exists(percorso):
         return voci, avvisi
@@ -396,6 +405,10 @@ def carica_extra(percorso: str) -> Tuple[List[Voce], List[str]]:
         if len(r) < 2 or not r[1].strip():
             avvisi.append("dizionario_extra.csv riga {}: manca la traduzione tedesca".format(n))
             continue
-        r = r + ["", ""]
-        voci.append(_crea_voce(r[0], r[1], r[2] or "M", r[3]))
+        r = r + ["", "", ""]
+        unita = normalizza(r[4])
+        if unita and unita not in ("pezzo", "coppia", "set"):
+            avvisi.append("dizionario_extra.csv riga {}: unità '{}' non valida (pezzo/coppia/set)".format(n, r[4]))
+            unita = ""
+        voci.append(_crea_voce(r[0], r[1], r[2] or "M", r[3], unita))
     return voci, avvisi

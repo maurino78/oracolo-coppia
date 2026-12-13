@@ -33,6 +33,7 @@ CODICI_DEMO = """codice;descrizione;quantita;condizione
 ;motorino avviamento R80;1;usato
 ;portatarga luminoso epoca R60/5;1;usato
 ;paraolio albero motore R100;5;nuovo
+;coppia carburatori Bing 64/32 R80 da revisionare;1;
 """
 
 # venduti "registrati a mano" per mostrare la fonte più affidabile
@@ -74,6 +75,26 @@ CATALOGO: List[Parte] = [
               ("EBAY_DE", "BMW Zylinder R90/6 defekt 11121335060", 40.0),
               ("EBAY_DE", "BMW R90 Zylinder Paar 11 12 1 335 060 links und rechts", 330.0),
               ("EBAY_IT", "BMW R90 cilindro senza codice", 120.0)]),
+    # coppie di carburatori in stati diversi: mostra coppie vs singoli e lo scenario revisione
+    P("bing", ["vergaser", "carburatore", "carburatori"], ["80"], None,
+      ["BMW R80 Bing Vergaser Paar 64/32"], ["Coppia carburatori Bing 64/32 BMW R80"],
+      {"EBAY_DE": {"usato": 400, "nuovo": 900}, "EBAY_IT": {"usato": 380, "nuovo": 850}},
+      {"EBAY_DE": 0, "EBAY_IT": 0},
+      rumore=[("EBAY_DE", "BMW R80 R100 Bing Vergaser Paar 64/32 überholt", 560.0),
+              ("EBAY_DE", "Bing Vergaser 64/32/9 64/32/10 BMW R80 generalüberholt", 620.0),
+              ("EBAY_DE", "BMW R80 Vergaser Paar Bing 64/32 restauriert", 590.0),
+              ("EBAY_DE", "BMW R80 R100 Bing Vergaser Paar 64/32 komplett revidiert", 540.0),
+              ("EBAY_DE", "BMW R80 Bing Vergaser Paar 64/32", 380.0),
+              ("EBAY_DE", "BMW R80/7 Vergaser links und rechts Bing 64/32", 410.0),
+              ("EBAY_DE", "BMW R80 Bing Vergaser Paar 64/32 für Bastler", 240.0),
+              ("EBAY_DE", "Paar Bing Vergaser 64/32 BMW R80 zum Überholen", 260.0),
+              ("EBAY_DE", "BMW R80 Bing Vergaser Satz 64/32 unrestauriert", 280.0),
+              ("EBAY_DE", "BMW R80 Bing Vergaser Paar 64/32 Bastler", 230.0),
+              ("EBAY_DE", "BMW R80 Vergaser Bing 64/32/10 links", 170.0),
+              ("EBAY_DE", "BMW R80 Bing Vergaser 64/26 Paar", 300.0),
+              ("EBAY_IT", "Coppia carburatori Bing 64/32 BMW R80 revisionati", 520.0),
+              ("EBAY_IT", "Carburatori Bing 64/32 coppia BMW R80 da revisionare", 220.0),
+              ("EBAY_IT", "BMW R80 coppia carburatori Bing 64/32 funzionanti", 360.0)]),
     P("carb", ["vergaser", "carburatore"], [], "13111337553",
       ["BMW R100 Vergaser Bing 13111337553", "Bing Vergaser 64/32 BMW 13 11 1 337 553", "BMW Vergaser 1337553 R100"],
       ["Carburatore Bing BMW R100 13111337553", "BMW carburatore 13 11 1 337 553"],

@@ -8,6 +8,7 @@ import os
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
+from .stati import NOME_STATO, stato_da_cella, unita_da_cella
 from .testo import normalizza, numero, pulisci_codice
 
 
@@ -21,8 +22,9 @@ class Riga:
     codice: str
     descrizione: str
     quantita: int = 1
-    condizione: str = ""  # usato / nuovo / '' (= predefinita)
+    condizione: str = ""  # nuovo / revisionato / funzionante / da_revisionare / '' (= dalla descrizione o predefinita)
     classe: str = ""  # P/M/G/X opzionale
+    unita: str = ""  # pezzo / coppia / set / '' (= dalla descrizione o dal dizionario)
     avvisi: List[str] = field(default_factory=list)
 
 
@@ -32,6 +34,7 @@ _SINONIMI_COLONNE = {
     "quantita": ("quantita", "qta", "qt", "quantità", "pezzi", "q", "menge", "n"),
     "condizione": ("condizione", "cond", "stato", "zustand"),
     "classe": ("classe", "ingombro", "dimensione", "misura"),
+    "unita": ("unita", "unità", "unit", "einheit", "tipo vendita"),
 }
 
 
@@ -68,17 +71,6 @@ def _mappa_intestazione(intest: List[str]) -> Optional[dict]:
     return mappa if ("codice" in mappa or "descrizione" in mappa) else None
 
 
-def _condizione(v: str) -> str:
-    n = normalizza(v)
-    if not n:
-        return ""
-    if n in ("nuovo", "nuova", "nos", "new", "neu", "n", "nuovo nos", "fondo di magazzino"):
-        return "nuovo"
-    if n in ("usato", "usata", "used", "gebraucht", "u", "revisionato"):
-        return "usato"
-    return "?"
-
-
 def leggi_codici(percorso: str) -> Tuple[List[Riga], List[str]]:
     """Restituisce (righe, avvisi). Solleva ErroreIngresso per errori bloccanti."""
     if not os.path.exists(percorso):
@@ -92,7 +84,7 @@ def leggi_codici(percorso: str) -> Tuple[List[Riga], List[str]]:
     mappa = _mappa_intestazione(righe_csv[0]) if righe_csv else None
     inizio = 1
     if mappa is None:
-        mappa = {"codice": 0, "descrizione": 1, "quantita": 2, "condizione": 3, "classe": 4}
+        mappa = {"codice": 0, "descrizione": 1, "quantita": 2, "condizione": 3, "classe": 4, "unita": 5}
         inizio = 0
         avvisi.append("Intestazione non trovata: uso l'ordine codice;descrizione;quantita")
 
@@ -129,11 +121,17 @@ def leggi_codici(percorso: str) -> Tuple[List[Riga], List[str]]:
                 riga.quantita = int(qv)
             except ValueError:
                 riga.avvisi.append("quantità '{}' non valida: uso 1".format(q))
-        c = _condizione(cella(r, "condizione"))
+        c = stato_da_cella(cella(r, "condizione"))
         if c == "?":
-            riga.avvisi.append("condizione '{}' non riconosciuta (usa 'usato' o 'nuovo')".format(cella(r, "condizione")))
+            riga.avvisi.append("condizione '{}' non riconosciuta (usa nuovo, revisionato, funzionante o "
+                               "da_revisionare)".format(cella(r, "condizione")))
             c = ""
-        riga.condizione = c
+        riga.condizione = "" if c == "usato" else c
+        u = unita_da_cella(cella(r, "unita"))
+        if u == "?":
+            riga.avvisi.append("unità '{}' non riconosciuta (usa pezzo, coppia o set)".format(cella(r, "unita")))
+            u = ""
+        riga.unita = u
         cl = cella(r, "classe").upper()[:1]
         riga.classe = cl if cl in ("P", "M", "G", "X") else ""
         righe.append(riga)
@@ -152,48 +150,78 @@ class Venduto:
     descrizione: str
     prezzo: float
     spedizione: float
-    condizione: str
-    mercato: str
+    condizione: str  # stato, oppure 'usato' = stato non indicato
+    mercato: str  # EBAY_DE, EBAY_IT o TUTTI
     note: str = ""
+    unita: str = ""  # pezzo/coppia/set, '' = dalla descrizione o dal dizionario
 
 
 def _mercato(v: str) -> str:
     n = normalizza(v)
-    if (n in ("de", "ebay_de", "ebay-de", "germania", "deutschland") or n.endswith(" de")
-            or "kleinanzeigen" in n or "germania" in n):
+    if (n in ("de", "ebay_de", "ebay-de", "ebay.de", "germania", "deutschland") or n.endswith(" de")
+            or n.endswith(".de") or "kleinanzeigen" in n or "germania" in n):
         return "EBAY_DE"
-    return "EBAY_IT"
+    if n in ("it", "ebay_it", "ebay-it", "ebay.it", "italia", "subito") or n.endswith(" it") or n.endswith(".it"):
+        return "EBAY_IT"
+    # vuoto, "eBay", "entrambi", "tutti": vale per tutti e due i mercati
+    return "TUTTI"
+
+
+_COLONNE_VENDUTI = ("data", "codice", "descrizione", "prezzo", "spedizione", "condizione", "mercato", "note",
+                    "unita")
 
 
 def leggi_venduti(percorso: str) -> Tuple[List[Venduto], List[str]]:
-    """venduti.csv: data;codice;descrizione;prezzo;spedizione;condizione;mercato;note
+    """venduti.csv: data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita
 
-    Prezzi di vendita REALI che hai visto (venduti eBay aperti a mano, tue vendite...)."""
+    Prezzi di vendita REALI che hai visto (venduti eBay aperti a mano, tue vendite...).
+    Le ultime colonne si possono omettere. condizione: nuovo / revisionato / funzionante /
+    da_revisionare, oppure vuota o 'usato' se lo stato non lo sai. mercato vuoto = vale per DE e IT."""
     if not os.path.exists(percorso):
         return [], []
     testo = _leggi_testo(percorso)
     sep = _separatore(testo)
     out, avvisi = [], []
+    pos = {c: i for i, c in enumerate(_COLONNE_VENDUTI)}
     for n, r in enumerate(csv.reader(io.StringIO(testo), delimiter=sep), 1):
         if not r or not any(c.strip() for c in r) or r[0].strip().startswith("#"):
             continue
-        if n == 1 and normalizza(r[0]) == "data":
+        if normalizza(r[0]) == "data":  # intestazione: rispetta l'ordine delle colonne
+            nomi = [normalizza(c).replace("à", "a") for c in r]
+            pos = {c: nomi.index(c) for c in _COLONNE_VENDUTI if c in nomi}
             continue
-        r = [c.strip() for c in r] + [""] * 8
+        r = [c.strip() for c in r]
+
+        def cella(campo):
+            i = pos.get(campo)
+            return r[i] if i is not None and i < len(r) else ""
+
         try:
-            prezzo = numero(r[3])
+            prezzo = numero(cella("prezzo"))
+            if prezzo <= 0:
+                raise ValueError
         except ValueError:
-            avvisi.append("venduti.csv riga {}: prezzo '{}' non valido, saltata".format(n, r[3]))
+            avvisi.append("venduti.csv riga {}: prezzo '{}' non valido, saltata".format(n, cella("prezzo")))
             continue
         try:
-            sped = numero(r[4]) if r[4] else 0.0
+            sped = numero(cella("spedizione")) if cella("spedizione") else 0.0
         except ValueError:
             sped = 0.0
-        cod = pulisci_codice(r[1])
-        if not cod and not r[2]:
+        cod = pulisci_codice(cella("codice"))
+        descr = cella("descrizione")
+        if not cod and not descr:
             avvisi.append("venduti.csv riga {}: manca codice o descrizione, saltata".format(n))
             continue
-        cond = _condizione(r[5]) or "usato"
-        out.append(Venduto(r[0], cod, r[2], prezzo, sped, "usato" if cond == "?" else cond,
-                           _mercato(r[6]), r[7]))
+        stato = stato_da_cella(cella("condizione")) or "usato"
+        if stato == "?":
+            avvisi.append("venduti.csv riga {}: condizione '{}' non riconosciuta, considerata {}".format(
+                n, cella("condizione"), NOME_STATO["usato"]))
+            stato = "usato"
+        unita = unita_da_cella(cella("unita"))
+        if unita == "?":
+            avvisi.append("venduti.csv riga {}: unità '{}' non riconosciuta, la ricavo dalla descrizione".format(
+                n, cella("unita")))
+            unita = ""
+        out.append(Venduto(cella("data"), cod, descr, prezzo, sped, stato, _mercato(cella("mercato")),
+                           cella("note"), unita))
     return out, avvisi

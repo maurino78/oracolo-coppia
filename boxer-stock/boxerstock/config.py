@@ -14,10 +14,9 @@ PREDEFINITI: Dict[str, Dict[str, str]] = {
         "regime_iva": "margine",
         "iva_pct": "22",
         "iva_su_commissioni_pct": "0",
-        "condizione_predefinita": "usato",
+        "condizione_predefinita": "funzionante",
         "fattore_prezzo_venduto": "0.85",
         "fattore_prezzo_spariti": "0.95",
-        "fattore_usato_da_nuovo": "0.55",
         "quota_vendita": "0.85",
         "pezzi_pieno_valore": "2",
         "riduzione_pezzi_oltre": "0.6",
@@ -52,13 +51,37 @@ PREDEFINITI: Dict[str, Dict[str, str]] = {
         "pausa_tra_chiamate": "0.3",
     },
     "storico": {"giorni_spariti": "120", "giorni_venduti": "365"},
+    # valore di ogni stato rispetto al "funzionante", usato solo quando per quello stato
+    # mancano dati e si deve stimarlo dagli altri stati
+    "stati": {
+        "nuovo": "1.8", "revisionato": "1.35", "funzionante": "1", "da_revisionare": "0.55",
+        # venduti senza stato indicato: se sono almeno min_venduti_quantili, il da revisionare
+        # vale il quantile basso, il funzionante la mediana, il revisionato il quantile alto
+        "quantile_da_revisionare": "25", "quantile_revisionato": "75", "min_venduti_quantili": "5",
+    },
+    "revisione": {"tariffa_oraria": "35"},
+}
+
+# costo della revisione per UN pezzo: "ricambi_euro ore" (per una coppia si raddoppia)
+REVISIONE_PREDEFINITA: Dict[str, str] = {
+    "carburatore": "45 2.5",
+    "cilindro": "30 1.5",
+    "testata": "80 4",
+    "pinza freno": "25 1",
+    "pompa freno": "25 1",
+    "motorino avviamento": "25 1.5",
+    "alternatore": "30 1.5",
+    "ammortizzatore": "60 1.5",
+    "forcella": "50 3",
+    "cambio": "120 6",
+    "coppia conica": "100 5",
 }
 
 TESTUALI = {("api", "ambiente"), ("api", "cap_de"), ("api", "cap_it"), ("vendita", "profilo"),
              ("vendita", "regime_iva"), ("vendita", "condizione_predefinita")}
 PROFILI = ("professionale", "privato")
 REGIMI = ("margine", "ordinario", "forfettario", "nessuno")
-CONDIZIONI = ("usato", "nuovo")
+CONDIZIONI = ("nuovo", "revisionato", "funzionante", "da_revisionare")
 CLASSI = ("P", "M", "G", "X")
 NOME_CLASSE = {"P": "piccolo", "M": "medio", "G": "grande", "X": "ingombrante"}
 
@@ -73,6 +96,7 @@ class Config:
         self.cp = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
         self.cp.optionxform = str  # rispetta maiuscole (P, M, G, X)
         self.cp.read_dict(PREDEFINITI)
+        self.cp.read_dict({"revisione_pezzi": REVISIONE_PREDEFINITA})
         if percorso and os.path.exists(percorso):
             try:
                 with open(percorso, encoding="utf-8-sig") as fh:
@@ -122,14 +146,42 @@ class Config:
     def imballo(self, classe: str) -> float:
         return self.f("imballo", classe)
 
+    @property
+    def condizione_predefinita(self) -> str:
+        c = self.s("vendita", "condizione_predefinita").lower()
+        return "funzionante" if c == "usato" else c
+
+    def revisione(self, voce: str) -> Optional[Tuple[float, float]]:
+        """(ricambi €, ore) per revisionare UN pezzo di quel tipo, None se non è revisionabile."""
+        if not voce or not self.cp.has_option("revisione_pezzi", voce):
+            return None
+        v = self.cp.get("revisione_pezzi", voce).replace(";", " ").split()
+        if not v:
+            return None
+        try:
+            ricambi = numero(v[0])
+            ore = numero(v[1]) if len(v) > 1 else 0.0
+        except ValueError:
+            raise ErroreConfig("config.ini: in [revisione_pezzi] '{}' deve essere 'ricambi_euro ore' "
+                               "(es. 45 2,5), trovato '{}'".format(voce, " ".join(v)))
+        return ricambi, ore
+
+    def costo_revisione(self, voce: str) -> Optional[Tuple[float, float, float]]:
+        """(ricambi, ore, costo totale) per UN pezzo, alla tariffa oraria di [revisione]."""
+        r = self.revisione(voce)
+        if r is None:
+            return None
+        return r[0], r[1], r[0] + r[1] * self.f("revisione", "tariffa_oraria")
+
     # ------------------------------------------------------------ verifica
     def valida(self) -> None:
         if self.profilo not in PROFILI:
             raise ErroreConfig("config.ini: [vendita] profilo deve essere 'professionale' o 'privato'")
         if self.s("vendita", "regime_iva").lower() not in REGIMI:
             raise ErroreConfig("config.ini: [vendita] regime_iva deve essere uno tra: " + ", ".join(REGIMI))
-        if self.s("vendita", "condizione_predefinita").lower() not in CONDIZIONI:
-            raise ErroreConfig("config.ini: [vendita] condizione_predefinita deve essere 'usato' o 'nuovo'")
+        if self.condizione_predefinita not in CONDIZIONI:
+            raise ErroreConfig("config.ini: [vendita] condizione_predefinita deve essere uno tra: "
+                               + ", ".join(CONDIZIONI))
         for sez, chiavi in PREDEFINITI.items():
             for k, v in chiavi.items():
                 if (sez, k) in TESTUALI:
@@ -139,6 +191,14 @@ class Config:
             v = self.f("vendita", k)
             if not 0 < v <= 1.5:
                 raise ErroreConfig("config.ini: [vendita] {} = {} non ha senso (di solito tra 0,5 e 1)".format(k, v))
+        for k in self.cp.options("revisione_pezzi"):
+            self.revisione(k)
+        for k in ("quantile_da_revisionare", "quantile_revisionato"):
+            if not 1 <= self.f("stati", k) <= 99:
+                raise ErroreConfig("config.ini: [stati] {} deve essere tra 1 e 99".format(k))
+        for k in CONDIZIONI:
+            if self.f("stati", k) <= 0:
+                raise ErroreConfig("config.ini: [stati] {} deve essere maggiore di zero".format(k))
         if self.s("api", "ambiente") not in ("produzione", "sandbox"):
             raise ErroreConfig("config.ini: [api] ambiente deve essere 'produzione' o 'sandbox'")
 

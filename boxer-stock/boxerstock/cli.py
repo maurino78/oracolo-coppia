@@ -22,6 +22,7 @@ from .economia import riepiloga, valuta
 from .ingresso import ErroreIngresso, leggi_codici, leggi_venduti
 from .report import scrivi_csv, scrivi_html
 from .ricerca import SIGLA_MERCATO, chiave_pezzo, crea_ricerca
+from .stati import NOME_STATO
 from .storico import Storico
 from .testo import euro, normalizza, numero, pulisci_codice
 
@@ -58,6 +59,10 @@ def _parser() -> argparse.ArgumentParser:
                    help="costi fissi per prendere il lotto (viaggio, furgone...)")
     p.add_argument("--profilo", choices=("professionale", "privato"), help="sovrascrive [vendita] profilo")
     p.add_argument("--roi", type=_euro_arg, metavar="PCT", help="rendimento minimo voluto in %% (sovrascrive config)")
+    p.add_argument("--offline", action="store_true",
+                   help="senza internet e senza chiavi: valuta solo con i venduti registrati (venduti.csv)")
+    p.add_argument("--prezzo-richiesto", type=_euro_arg, default=None, metavar="EURO",
+                   help="prezzo chiesto dal venditore: il report dice se sta sotto il massimo")
     p.add_argument("--senza-cache", action="store_true", help="ignora le risposte salvate nelle ultime ore")
     p.add_argument("--no-apri", action="store_true", help="non aprire il report nel browser")
     p.add_argument("--verifica-chiavi", action="store_true", help="controlla solo che le chiavi eBay funzionino")
@@ -144,6 +149,15 @@ def _esegui(args, base: str, dati: str) -> int:
     if args.demo:
         return _demo(args, cfg, diz, base, dati, adesso, costi_fissi)
 
+    if args.offline:
+        storico = Storico(os.path.join(dati, "storico.sqlite"))
+        try:
+            print("SENZA RETE: valuto solo con i venduti registrati e lo storico.\n")
+            return _analizza(_percorso(base, args.file), cfg, diz, storico, None, base, adesso, costi_fissi, args,
+                             demo=False, avvisi_extra=avv_diz)
+        finally:
+            storico.chiudi()
+
     cid, sec, origine = leggi_chiavi(_percorso(base, "ebay_chiavi.txt"))
     if not cid or not sec:
         print("Mancano le chiavi eBay.\n"
@@ -151,7 +165,8 @@ def _esegui(args, base: str, dati: str) -> int:
               "       client_id=LA-TUA-APP-ID\n"
               "       client_secret=IL-TUO-CERT-ID\n"
               "  2) Le chiavi si ottengono gratis su developer.ebay.com (vedi LEGGIMI.md).\n"
-              "  Per provare subito senza chiavi:  python boxer_stock.py --demo")
+              "  Per provare subito senza chiavi:  python boxer_stock.py --demo\n"
+              "  Per valutare solo con i tuoi venduti:  python boxer_stock.py codici.csv --offline")
         return 2
 
     storico = Storico(os.path.join(dati, "storico.sqlite"))
@@ -196,7 +211,7 @@ def _demo(args, cfg, diz, base, dati, adesso, costi_fissi) -> int:
         c0 = ClientEbay("demo", "demo", cfg, storico, http=http_finto(0), dormi=lambda s: None,
                         adesso=lambda: prima)
         for r in righe:
-            analizza_riga(r, crea_ricerca(r.codice, r.descrizione, diz, r.classe), c0, storico, cfg, prima, es0)
+            analizza_riga(r, _ricerca_riga(r, diz), c0, storico, cfg, prima, es0)
         client = ClientEbay("demo", "demo", cfg, storico, http=http_finto(1), dormi=lambda s: None,
                             adesso=lambda: adesso)
         return _analizza(codici, cfg, diz, storico, client, base, adesso, costi_fissi, args, demo=True,
@@ -219,7 +234,7 @@ def _analizza(percorso_in, cfg, diz, storico, client, base, adesso, costi_fissi,
     venduti, avv_v = leggi_venduti(percorso_venduti or os.path.join(base, "venduti.csv"))
     avvisi += avv_v
     if venduti:
-        nuovi = storico.importa_venduti(venduti, chiave_pezzo)
+        nuovi = storico.importa_venduti(venduti, lambda v: _chiave_venduto(v, diz))
         if nuovi:
             print("Registrati {} nuovi prezzi di vendita da venduti.csv".format(nuovi))
 
@@ -229,7 +244,7 @@ def _analizza(percorso_in, cfg, diz, storico, client, base, adesso, costi_fissi,
     bloccato = ""
     print("Analizzo {} righe da {}\n".format(len(righe), os.path.basename(percorso_in)))
     for k, r in enumerate(righe, 1):
-        ric = crea_ricerca(r.codice, r.descrizione, diz, r.classe)
+        ric = _ricerca_riga(r, diz)
         etichetta = ric.etichetta + (" ({})".format(r.descrizione) if r.codice and r.descrizione else "")
         if bloccato:
             ris = RisultatoRiga(r, ric, errore="non cercato: " + bloccato)
@@ -261,7 +276,7 @@ def _analizza(percorso_in, cfg, diz, storico, client, base, adesso, costi_fissi,
         risultati.append(ris)
         _stampa_riga(k, len(righe), etichetta, ris)
 
-    riep = riepiloga(risultati, cfg, costi_fissi)
+    riep = riepiloga(risultati, cfg, costi_fissi, getattr(args, "prezzo_richiesto", None))
     cartella_rep = os.path.join(base, "report")
     os.makedirs(cartella_rep, exist_ok=True)
     nome = "report_{}{}".format("demo_" if demo else "", adesso.strftime("%Y%m%d_%H%M"))
@@ -269,8 +284,9 @@ def _analizza(percorso_in, cfg, diz, storico, client, base, adesso, costi_fissi,
     p_csv = os.path.join(cartella_rep, nome + ".csv")
     info = {
         "demo": demo, "data": adesso.strftime("%d/%m/%Y %H:%M"), "file": os.path.basename(percorso_in),
-        "fonte": "chiamate API: {}, da cache: {}".format(getattr(client, "chiamate_fatte", 0),
-                                                         getattr(client, "da_cache", 0)),
+        "fonte": ("senza rete: solo venduti registrati e storico" if client is None else
+                  "chiamate API: {}, da cache: {}".format(getattr(client, "chiamate_fatte", 0),
+                                                         getattr(client, "da_cache", 0))),
         "avvisi": avvisi, "errori": errori,
     }
     try:
@@ -286,9 +302,16 @@ def _analizza(percorso_in, cfg, diz, storico, client, base, adesso, costi_fissi,
     print(" MASSIMO DA PAGARE:             {:>12}".format(euro(riep.massimo)))
     print(" Offerta d'apertura:            {:>12}".format(euro(riep.offerta_apertura)))
     print(" Utile atteso all'apertura:     {:>12}".format(euro(riep.utile_all_apertura)))
+    if riep.prezzo_richiesto is not None:
+        diff = riep.prezzo_richiesto - riep.massimo
+        print(" Prezzo richiesto:              {:>12}   ({} {} il massimo)".format(
+            euro(riep.prezzo_richiesto), euro(abs(diff)), "SOPRA" if diff > 0 else "sotto"))
+        print(" Utile atteso pagando il richiesto: {:>8}   (rendimento {:.0f}%)".format(
+            euro(riep.utile_al_richiesto), riep.rendimento_al_richiesto_pct))
     print(" Dove vendere: eBay.de {} pezzi, eBay.it {} pezzi; in blocco {} righe".format(
         riep.per_mercato.get("EBAY_DE", 0), riep.per_mercato.get("EBAY_IT", 0), riep.in_blocco))
     print("=" * 64)
+    _stampa_scenari(risultati)
     for x in avvisi:
         print(" avviso: " + x)
     for x in errori:
@@ -310,12 +333,42 @@ def _stampa_riga(k: int, tot: int, etichetta: str, ris: RisultatoRiga) -> None:
         return
     conta = " ".join("{} {:>2}".format(SIGLA_MERCATO[m], len(dm.accettati)) for m, dm in ris.mercati.items())
     if v and v.migliore:
-        esito = "netto {:>7}  max {:>7}  {}{}".format(
+        esito = "netto {:>7}  max {:>7}  {}{}{}".format(
             euro(v.netto_unit), "blocco" if v.blocco else euro(v.max_riga), SIGLA_MERCATO[v.migliore],
+            " revisionato" if v.scelto == "revisionato" else "",
             "" if v.fiducia != "bassa" else " (pochi dati)")
     else:
         esito = "nessun prezzo"
     print("{} {}  {}".format(testa, conta, esito))
+
+
+def _stampa_scenari(risultati: List[RisultatoRiga]) -> None:
+    """Per i pezzi revisionabili: confronto così com'è / revisionato."""
+    for ris in risultati:
+        v = ris.valutazione
+        if not v or not v.revisione or not v.cosi:
+            continue
+        c, rv = v.cosi, v.revisione
+        print(" {}  [{} · {}]".format(ris.ricerca.etichetta[:50], NOME_STATO.get(v.stato, v.stato), v.unita))
+        if c.stima:
+            print("   così com'è:  vale {:>9}  netto {:>9}  max {:>9}  ({}, fiducia {})".format(
+                euro(c.stima.rif_totale), euro(c.netto_unit), euro(c.max_riga), c.stima.fonte, c.fiducia))
+        if rv.stima:
+            print("   revisionato: vale {:>9}  − revisione {:>8} = netto {:>9}  max {:>9}".format(
+                euro(rv.stima.rif_totale), euro(rv.costo_revisione_unit), euro(rv.netto_unit), euro(rv.max_riga)))
+        print("   → conviene {}".format("REVISIONARLO" if v.scelto == "revisionato" else "venderlo COSÌ COM'È"))
+    print()
+
+
+def _ricerca_riga(r, diz):
+    return crea_ricerca(r.codice, r.descrizione, diz, r.classe, r.unita, r.condizione)
+
+
+def _chiave_venduto(v, diz) -> str:
+    """Chiave di un venduto registrato; completa anche l'unità se non è scritta."""
+    ric = crea_ricerca(v.codice, v.descrizione, diz, unita=v.unita)
+    v.unita = ric.unita
+    return ric.chiave_venduti
 
 
 def main() -> None:

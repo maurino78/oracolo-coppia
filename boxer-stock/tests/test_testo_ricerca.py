@@ -141,10 +141,41 @@ class TestFiltroTitoli(unittest.TestCase):
         self.assertFalse(es.lato_certo)
 
     def test_coppia(self):
+        # gli ammortizzatori si vendono in coppia: un singolo non vale per la coppia e viceversa
         r = crea_ricerca("", "ammortizzatore R100", DIZ)
-        self.assertEqual(r.valuta_titolo("BMW R100 Federbeine Paar").divisore, 2)
-        self.assertEqual(r.valuta_titolo("BMW R100 Federbein links und rechts").divisore, 2)
-        self.assertEqual(r.valuta_titolo("BMW R100 Federbein").divisore, 1)
+        self.assertEqual(r.unita, "coppia")
+        self.assertEqual(r.valuta_titolo("BMW R100 Federbeine Paar").unita, "coppia")
+        self.assertEqual(r.valuta_titolo("BMW R100 Federbein links und rechts").unita, "coppia")
+        self.assertEqual(r.valuta_titolo("BMW R100 Federbein").unita, "pezzo")
+        r = crea_ricerca("", "ammortizzatore singolo R100", DIZ, unita="pezzo")
+        self.assertEqual(r.unita, "pezzo")
+        # un lato o un codice = pezzo singolo
+        self.assertEqual(crea_ricerca("", "testata sinistra R90S", DIZ).unita, "pezzo")
+        self.assertEqual(crea_ricerca("11121335060", "cilindro", DIZ).unita, "pezzo")
+        self.assertEqual(crea_ricerca("", "albero a camme R100", DIZ).unita, "pezzo")
+
+    def test_sigle_bing(self):
+        r = crea_ricerca("", "coppia Bing 64/32/2030 + 64/32/2040 R65, da revisionare, completa, "
+                             "pistoni di ricambio inclusi", DIZ)
+        self.assertEqual(r.voce.nome, "carburatore")
+        self.assertEqual(r.unita, "coppia")
+        self.assertEqual(r.stato, "da_revisionare")
+        self.assertEqual(r.sigle, ["64/32/2030", "64/32/2040"])
+        self.assertEqual(r.chiave_venduti, "v:carburatore")
+        self.assertEqual(r.valuta_titolo("BMW R65 Bing Vergaser Paar 64/32/2030 64/32/2040").unita, "coppia")
+        self.assertFalse(r.valuta_titolo("BMW R65 Bing Vergaser 64/26 Paar").ok)
+        self.assertTrue(r.venduto_compatibile("coppia carburatori Bing 64/32", "coppia"))
+        self.assertFalse(r.venduto_compatibile("coppia carburatori Bing 64/32", "pezzo"))
+        self.assertFalse(r.venduto_compatibile("coppia carburatori Bing 64/26", "coppia"))
+        self.assertFalse(r.venduto_compatibile("coppia carburatori Bing R100RS", "coppia"))
+        self.assertTrue(r.venduto_compatibile("coppia carburatori Bing", "coppia"))
+
+    def test_sigle(self):
+        from boxerstock.testo import sigle, sigle_compatibili
+        self.assertEqual(sigle("Bing 64/32/2030 R65"), ["64/32/2030"])
+        self.assertEqual(sigle("BMW R90/6 Zylinder"), [])
+        self.assertTrue(sigle_compatibili("64/32", "64/32/2030"))
+        self.assertFalse(sigle_compatibili("64/32/9", "64/32/2030"))
 
     def test_parola_di_esclusione_che_e_il_pezzo(self):
         r = crea_ricerca("", "guarnizione testata R100", DIZ)
@@ -162,7 +193,8 @@ class TestFiltroTitoli(unittest.TestCase):
         self.assertTrue(self.ok(r, "Zylinder 11 12 1 335 060"))
         self.assertFalse(self.ok(r, "Zylinder BMW R90"))
         self.assertFalse(self.ok(r, "Zylinderfußdichtung passend 11121335060"))
-        self.assertFalse(self.ok(r, "Zylinder 11121335060 defekt"))
+        self.assertTrue(self.ok(r, "Zylinder 11121335060 defekt"))  # accettato, ma come "da revisionare"
+        self.assertFalse(self.ok(r, "Suche Zylinder 11121335060"))
 
     def test_pezzo_sconosciuto(self):
         r = crea_ricerca("", "portatarga luminoso epoca R60/5", DIZ)

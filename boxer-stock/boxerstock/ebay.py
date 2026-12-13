@@ -59,26 +59,6 @@ class Annuncio:
     opzioni: Tuple[str, ...] = ()
 
 
-def gruppo_condizione(cond_id: Optional[int], titolo: str = "", testo: str = "") -> str:
-    """'nuovo' (anche NOS), 'usato' o 'difettoso' (per ricambi)."""
-    from .testo import normalizza
-    t = normalizza(titolo + " " + testo)
-    if cond_id is not None:
-        if cond_id in (1000, 1500, 1750):
-            return "nuovo"
-        if cond_id == 7000:
-            return "difettoso"
-        if 2000 <= cond_id <= 6000:
-            return "usato"
-    for p in ("defekt", "difettos", "per ricambi", "for parts", "kaputt", "bastler"):
-        if p in t:
-            return "difettoso"
-    for p in (" nos", "nos ", "new old stock", "neu ovp", "neuteil", "nuovo", "neu ", " new "):
-        if p in " " + t + " ":
-            return "nuovo"
-    return "usato"
-
-
 def da_item_summary(it: dict, mercato: str) -> Optional[Annuncio]:
     """Converte un itemSummary della Browse API. None se non è in EUR o non ha prezzo."""
     prezzo = it.get("price") or {}

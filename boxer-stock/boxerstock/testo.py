@@ -189,3 +189,25 @@ def euro(v: Optional[float], decimali: int = 0) -> str:
     s = "{:,.{d}f}".format(v, d=decimali)
     s = s.replace(",", "X").replace(".", ",").replace("X", ".")
     return s + " €"
+
+
+# ---------------------------------------------------------------- sigle (es. carburatori Bing 64/32/2030)
+
+_RE_SIGLA = re.compile(r"(?<![a-z0-9/])\d{2,3}(?:/\d{1,4}){1,2}(?![0-9/])")
+
+
+def sigle(testo: str) -> List[str]:
+    """Sigle tecniche tipo '64/32' o '64/32/2030' (i modelli R90/6 sono esclusi)."""
+    t = togli_modelli(testo)
+    visti = []
+    for s in _RE_SIGLA.findall(t):
+        if s not in visti:
+            visti.append(s)
+    return visti
+
+
+def sigle_compatibili(a: str, b: str) -> bool:
+    """'64/32' è compatibile con '64/32/2030'; '64/32/9' non lo è con '64/32/2030'."""
+    pa, pb = a.split("/"), b.split("/")
+    n = min(len(pa), len(pb))
+    return pa[:n] == pb[:n]

@@ -64,7 +64,7 @@ Altre cose da sapere sulle API:
 - *Modelli*: "R90" non trova più "R900RT" né "R1100"; "R90/6", "R 90 S", "R80G/S" sono letti correttamente; "R45–R100" vale per tutti i modelli in mezzo.
 - *"BMW" obbligatorio*: inutile se c'è il modello (R90 è già BMW), dannoso perché scarta titoli come "Zylinder R90/6". Ora serve solo quando la descrizione non ha un modello.
 - *Lato*: una testata sinistra e una destra sono pezzi diversi. Ora "destra/sinistra/anteriore/posteriore" (e rechts/links/vorne/hinten, dx/sx) contano: il lato opposto è scartato.
-- *Coppie*: "Paar", "coppia", "links und rechts", "dx e sx" → prezzo diviso per due.
+- *Coppie* (corretto nella 2.1): nella 2.0 il prezzo di una coppia veniva diviso per due. Sbagliato: una coppia di carburatori o di cilindri vale più di due singoli. Ora ogni riga ha un'**unità** (pezzo/coppia/set) e una coppia si confronta solo con coppie, un singolo solo con singoli. Carburatori, cilindri, testate, collettori di scarico e ammortizzatori sono coppia per abitudine.
 - *Pezzo principale*: in italiano il pezzo è la prima parola ("**paraolio** albero motore", "**guarnizione** testata"): il dizionario ora sceglie la corrispondenza che inizia per prima, non la più lunga.
 - *Fuori scala 0,4–2,5×*: con 3 annunci non significa niente, con 30 è troppo rigido. Ora: metodo dei quartili (IQR) da 5 annunci in su, soglia larga con 3–4, niente con 1–2, e il report mostra quanti annunci sono stati scartati e perché.
 
@@ -92,7 +92,7 @@ Altre cose da sapere sulle API:
 
 ## 5. Cosa ho fatto diversamente, in sintesi
 
-- Programma diviso in moduli piccoli (ricerca, eBay, statistiche, economia, storico, report) con **80 test automatici**; nessuna dipendenza esterna, funziona da Python 3.8 (verificato su 3.8.20 e 3.13).
+- Programma diviso in moduli piccoli (ricerca, eBay, statistiche, economia, storico, report) con test automatici (91 nella 2.1); nessuna dipendenza esterna, funziona da Python 3.8 (verificato su 3.8.20 e 3.13).
 - Prezzo di riferimento **spedizione compresa**, separato per **nuovo/NOS** e **usato** (con difettosi esclusi), su ogni mercato.
 - **Netto per pezzo e prezzo massimo del lotto** con commissioni, spedizione, imballo, resi, tempo, IVA secondo il regime, costi fissi del lotto e rendimento minimo, tutto in `config.ini`.
 - **Doppioni**: stesso annuncio trovato da due ricerche, stesso venditore con lo stesso titolo e prezzo, stesso annuncio visto da eBay.de e da eBay.it: contati una volta.
@@ -100,10 +100,20 @@ Altre cose da sapere sulle API:
 - **Report** leggibile dal telefono (le righe diventano schede), con per ogni pezzo: prezzo realizzabile e netto per mercato, dove vendere e a che prezzo mettere l'inserzione, fiducia, motivi degli scarti e link per verificare.
 - **Dizionario** di circa 140 ricambi boxer con classi di ingombro, plurali, sinonimi ed esclusioni, ampliabile senza toccare il codice (`dizionario_extra.csv`).
 
+## 5-bis. Versione 2.1: stati, coppie, revisione
+
+- **Tre stati dell'usato** (più il nuovo/NOS): *revisionato* (überholt, revidiert, restauriert, revisionato), *funzionante*, *da revisionare* (für Bastler, zum Überholen, defekt, da revisionare). Ricavati dal titolo: il titolo conta più della condizione eBay, che è quasi sempre un generico "Gebraucht". Statistiche separate per stato: gli annunci revisionati non gonfiano più il prezzo di un pezzo da revisionare. Solo "kaputt/gebrochen/rotto" è scartato.
+- **Sigle** (es. Bing 64/32/2030): se scritte nella descrizione, un 64/26 viene scartato.
+- **Venduti senza stato**: con almeno 5 venduti, da revisionare = 25° percentile, funzionante = mediana, revisionato = 75° percentile. Se per uno stato mancano dati, lo si stima dagli altri con fattori configurabili.
+- **Scenario revisione**: per i pezzi revisionabili si calcola anche "lo revisiono e lo vendo" (valore da revisionato − ricambi − ore × tua tariffa) e si tiene lo scenario che permette di pagare di più.
+- **`--offline`** e **`--prezzo-richiesto`**: valutazione solo con i venduti, e confronto immediato con quanto chiede il venditore.
+
 ## 6. Limiti che restano (detti chiaramente)
 
 - Finché non registri venduti o non si accumulano annunci spariti, la base sono gli annunci attivi × 0,85: è una stima.
 - Il dizionario l'ho scritto io: le traduzioni tedesche sono quelle usate negli annunci, ma tu conosci i pezzi meglio di me. Se una ricerca per descrizione trova cose strane, apri "verifica a mano" e guarda cosa ha scartato.
 - Le tariffe di spedizione predefinite sono indicative: **mettici le tue** (è la cosa che sposta di più il risultato sui pezzi piccoli).
+- I venduti senza stato sono una media di pezzi diversi (rotti, completi, revisionati): i percentili sono un'approssimazione. Se sai lo stato di un venduto, scrivilo.
+- "Accessori" inclusi in un lotto (es. pistoni di ricambio con i carburatori) non sono valutati: sono margine in più, non conteggiato.
 - I codici della demo sono di esempio, non verificati sul catalogo BMW.
 - Non ho potuto provare con le chiavi eBay vere (vedi sopra).

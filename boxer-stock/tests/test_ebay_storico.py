@@ -11,7 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from boxerstock.config import Config, leggi_chiavi  # noqa: E402
 from boxerstock.ebay import (ClientEbay, ErroreChiavi, ErroreEbay, ErroreLimite, ErroreRete,  # noqa: E402
-                             da_item_summary, gruppo_condizione)
+                             da_item_summary)
+from boxerstock.stati import stato_da_cella, stato_da_descrizione, stato_da_titolo, unita_da_testo  # noqa: E402
 from boxerstock.ingresso import ErroreIngresso, leggi_codici, leggi_venduti  # noqa: E402
 from boxerstock.ricerca import chiave_pezzo  # noqa: E402
 from boxerstock.storico import Storico  # noqa: E402
@@ -62,14 +63,45 @@ class TestAnnunci(unittest.TestCase):
         del it["shippingOptions"]
         self.assertIsNone(da_item_summary(it, "EBAY_DE").spedizione)
 
-    def test_condizioni(self):
-        self.assertEqual(gruppo_condizione(1000), "nuovo")
-        self.assertEqual(gruppo_condizione(1500), "nuovo")
-        self.assertEqual(gruppo_condizione(3000), "usato")
-        self.assertEqual(gruppo_condizione(7000), "difettoso")
-        self.assertEqual(gruppo_condizione(None, "BMW Zylinder NOS"), "nuovo")
-        self.assertEqual(gruppo_condizione(None, "BMW Zylinder defekt"), "difettoso")
-        self.assertEqual(gruppo_condizione(None, "BMW Zylinder"), "usato")
+    def test_stati_dal_titolo(self):
+        self.assertEqual(stato_da_titolo(1000), "nuovo")
+        self.assertEqual(stato_da_titolo(1500), "nuovo")
+        self.assertEqual(stato_da_titolo(3000), "funzionante")
+        self.assertEqual(stato_da_titolo(7000), "da_revisionare")
+        self.assertEqual(stato_da_titolo(None, "BMW Zylinder NOS"), "nuovo")
+        self.assertEqual(stato_da_titolo(None, "BMW Zylinder"), "funzionante")
+        # tedesco
+        for t in ("Bing Vergaser überholt", "Vergaser Paar revidiert", "Zylinderkopf restauriert",
+                  "Vergaser generalüberholt", "Vergaser ueberholt"):
+            self.assertEqual(stato_da_titolo(3000, t), "revisionato", t)
+        for t in ("Vergaser für Bastler", "Vergaser zum Überholen", "Vergaser defekt", "Vergaser nicht überholt",
+                  "Vergaser unüberholt"):
+            self.assertEqual(stato_da_titolo(3000, t), "da_revisionare", t)
+        # italiano
+        self.assertEqual(stato_da_titolo(3000, "carburatori Bing revisionati"), "revisionato")
+        self.assertEqual(stato_da_titolo(3000, "carburatori Bing da revisionare"), "da_revisionare")
+        self.assertEqual(stato_da_titolo(3000, "carburatori Bing funzionanti"), "funzionante")
+        # rotto = scartato
+        self.assertEqual(stato_da_titolo(3000, "Zylinder gerissen"), "difettoso")
+        self.assertEqual(stato_da_titolo(None, "testata rotta"), "difettoso")
+
+    def test_stato_dalla_descrizione_e_dalla_cella(self):
+        self.assertEqual(stato_da_descrizione("coppia Bing R65, da revisionare, completa"), "da_revisionare")
+        self.assertEqual(stato_da_descrizione("pinza freno revisionata"), "revisionato")
+        self.assertEqual(stato_da_descrizione("cilindro R90"), "")
+        self.assertEqual(stato_da_cella("da revisionare"), "da_revisionare")
+        self.assertEqual(stato_da_cella("NOS"), "nuovo")
+        self.assertEqual(stato_da_cella("usato"), "usato")
+        self.assertEqual(stato_da_cella("boh"), "?")
+
+    def test_unita(self):
+        self.assertEqual(unita_da_testo("BMW R100 Federbeine Paar"), "coppia")
+        self.assertEqual(unita_da_testo("Federbein links und rechts"), "coppia")
+        self.assertEqual(unita_da_testo("Bing 64/32/2030 + 64/32/2040"), "coppia")
+        self.assertEqual(unita_da_testo("Bing 64/32/2030"), "pezzo")
+        self.assertEqual(unita_da_testo("Vergaser Satz", "coppia"), "coppia")
+        self.assertEqual(unita_da_testo("Schrauben Satz"), "set")
+        self.assertEqual(unita_da_testo("coppia conica R100"), "pezzo")
 
 
 class TestClient(unittest.TestCase):
@@ -197,17 +229,30 @@ class TestStorico(unittest.TestCase):
 
     def test_venduti(self):
         with open(os.path.join(self.dir, "v.csv"), "w", encoding="utf-8") as fh:
-            fh.write("data;codice;descrizione;prezzo;spedizione;condizione;mercato;note\n"
-                     "2026-11-01;11 12 1 335 060;;140;9,90;usato;eBay.de;\n"
-                     "01/12/2026;;cilindro R90;120;;usato;IT;\n"
+            fh.write("data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita\n"
+                     "2026-11-01;11 12 1 335 060;;140;9,90;funzionante;eBay.de;;\n"
+                     "01/12/2026;;cilindro R90;120;;;IT;;pezzo\n"
+                     ";;coppia carburatori Bing 64/32;400;;;;;coppia\n"
                      "2026-11-01;;;abc;;;;\n")
         v, avv = leggi_venduti(os.path.join(self.dir, "v.csv"))
-        self.assertEqual(len(v), 2)
+        self.assertEqual(len(v), 3)
         self.assertEqual(len(avv), 1)
-        self.assertEqual(self.st.importa_venduti(v, chiave_pezzo), 2)
-        self.assertEqual(self.st.importa_venduti(v, chiave_pezzo), 0, "niente doppioni se rilanci")
-        self.assertEqual(self.st.venduti("c:11121335060", "EBAY_DE", "usato", ADESSO, 365), [149.9])
-        self.assertEqual(self.st.venduti("d:cilindro r90", "EBAY_IT", "usato", ADESSO, 365), [120])
+        self.assertEqual([x.condizione for x in v], ["funzionante", "usato", "usato"])
+        self.assertEqual([x.mercato for x in v], ["EBAY_DE", "EBAY_IT", "TUTTI"])
+        self.assertEqual(v[2].unita, "coppia")
+        self.assertEqual(self.st.importa_venduti(v, lambda x: chiave_pezzo(x.codice, x.descrizione)), 3)
+        self.assertEqual(self.st.importa_venduti(v, lambda x: chiave_pezzo(x.codice, x.descrizione)), 0,
+                         "niente doppioni se rilanci")
+        self.assertEqual(self.st.vendite("c:11121335060", "EBAY_DE", ADESSO, 365),
+                         [("", "", "funzionante", 149.9)])
+        self.assertEqual(self.st.vendite("c:11121335060", "EBAY_IT", ADESSO, 365), [])
+        self.assertEqual(self.st.vendite("d:cilindro r90", "EBAY_IT", ADESSO, 365),
+                         [("cilindro R90", "pezzo", "usato", 120)])
+        # mercato vuoto = vale per DE e IT
+        for m in ("EBAY_DE", "EBAY_IT"):
+            self.assertEqual(len(self.st.vendite("d:coppia carburatori bing 64/32", m, ADESSO, 365)), 1)
+        # troppo vecchi
+        self.assertEqual(self.st.vendite("c:11121335060", "EBAY_DE", ADESSO, 10), [])
 
 
 class TestIngresso(unittest.TestCase):
@@ -232,10 +277,15 @@ class TestIngresso(unittest.TestCase):
         self.assertEqual(righe[1].quantita, 1)
 
     def test_virgola_e_colonne_in_altro_ordine(self):
-        p = self.scrivi("Descrizione,Qtà,Codice,Condizione\ncoppa olio R75,1,,NOS\n")
+        p = self.scrivi("Descrizione,Qtà,Codice,Condizione,Unità\ncoppa olio R75,1,,NOS,\n"
+                        "carburatori Bing R65,1,,da revisionare,coppia\ncilindro,1,,boh,tre\n")
         righe, _ = leggi_codici(p)
         self.assertEqual(righe[0].descrizione, "coppa olio R75")
         self.assertEqual(righe[0].condizione, "nuovo")
+        self.assertEqual(righe[1].condizione, "da_revisionare")
+        self.assertEqual(righe[1].unita, "coppia")
+        self.assertEqual(righe[2].condizione, "")
+        self.assertEqual(len(righe[2].avvisi), 2)
 
     def test_errori_di_riga(self):
         p = self.scrivi("codice;descrizione;quantita\nabc;;x\n;;\n123;cilindro;0\n")

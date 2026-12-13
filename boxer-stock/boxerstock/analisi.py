@@ -7,12 +7,15 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
-from .ebay import Annuncio, ErroreChiavi, ErroreEbay, ErroreLimite, ErroreRete, da_item_summary, gruppo_condizione
+from .ebay import Annuncio, ErroreChiavi, ErroreEbay, ErroreLimite, ErroreRete, da_item_summary
 from .ingresso import Riga
 from .ricerca import MERCATI, Esito, Ricerca
+from .stati import STATI, stato_da_titolo
 from .testo import normalizza
 
-CONDIZIONI = ("usato", "nuovo")
+
+# per i venduti registrati esiste anche "usato" = stato non indicato
+STATI_VENDUTI = STATI + ("usato",)
 
 
 @dataclass
@@ -66,11 +69,11 @@ def statistiche(valori: List[float]) -> Optional[Statistiche]:
 @dataclass
 class Accettato:
     annuncio: Annuncio
-    totale: float  # prezzo per pezzo + spedizione verso l'acquirente di quel mercato
+    totale: float  # prezzo + spedizione verso l'acquirente di quel mercato (per l'unità venduta)
     spedizione: float
     spedizione_stimata: bool
-    condizione: str
-    coppia: bool
+    stato: str  # nuovo / revisionato / funzionante / da_revisionare
+    unita: str
 
 
 @dataclass
@@ -116,9 +119,13 @@ def filtra(ricerca: Ricerca, annunci: List[Annuncio], cfg, mercato: str) -> Dati
         if not es.ok:
             dm.scarti.append(es.motivo)
             continue
-        g = gruppo_condizione(a.condizione_id, a.titolo, a.condizione_testo)
+        if es.unita != ricerca.unita:
+            # una coppia si confronta solo con coppie, un pezzo singolo solo con singoli
+            dm.scarti.append("unità diversa ({})".format(es.unita))
+            continue
+        g = stato_da_titolo(a.condizione_id, a.titolo, a.condizione_testo)
         if g == "difettoso":
-            dm.scarti.append("difettoso/per ricambi")
+            dm.scarti.append("rotto/inservibile")
             continue
         candidati.append((a, es, g))
 
@@ -129,6 +136,11 @@ def filtra(ricerca: Ricerca, annunci: List[Annuncio], cfg, mercato: str) -> Dati
             candidati = certi
         elif len(certi) < len(candidati):
             dm.note.append("pochi annunci indicano il lato: considerati anche quelli senza lato")
+    if ricerca.sigle and candidati:
+        certi = [c for c in candidati if c[1].sigla_certa]
+        if len(certi) >= 3:
+            dm.scarti.extend(["sigla non indicata"] * (len(candidati) - len(certi)))
+            candidati = certi
 
     # doppioni: stesso venditore, stesso titolo, stesso prezzo (annunci ripubblicati o duplicati)
     visti = set()
@@ -148,24 +160,33 @@ def filtra(ricerca: Ricerca, annunci: List[Annuncio], cfg, mercato: str) -> Dati
     for a, es, g in unici:
         sped = a.spedizione if a.spedizione is not None else sped_default
         stimate += a.spedizione is None
-        dm.accettati.append(Accettato(a, round(a.prezzo / es.divisore + sped, 2), sped, a.spedizione is None, g,
-                                      es.divisore == 2))
+        dm.accettati.append(Accettato(a, round(a.prezzo + sped, 2), sped, a.spedizione is None, g, es.unita))
     if stimate:
         dm.note.append("{} annunci senza costo di spedizione: stimato {:.0f} €".format(stimate, sped_default))
-    for cond in CONDIZIONI:
-        dm.stats[cond] = statistiche([x.totale for x in dm.accettati if x.condizione == cond])
+    for st in STATI:
+        dm.stats[st] = statistiche([x.totale for x in dm.accettati if x.stato == st])
     return dm
+
+
+def venduti_per_stato(ricerca: Ricerca, righe: List[tuple]) -> Dict[str, List[float]]:
+    """righe: (descrizione, unita, stato, totale) dei venduti registrati con la stessa chiave."""
+    out: Dict[str, List[float]] = {s: [] for s in STATI_VENDUTI}
+    for descr, unita, stato, totale in righe:
+        if ricerca.venduto_compatibile(descr or "", unita or "pezzo"):
+            out.setdefault(stato or "usato", []).append(totale)
+    return out
 
 
 def analizza_riga(riga: Riga, ricerca: Ricerca, client, storico, cfg, adesso: datetime,
                   esecuzione: int, usa_cache: bool = True) -> RisultatoRiga:
-    """Le eccezioni ErroreChiavi, ErroreRete ed ErroreLimite risalgono: fermano le chiamate API."""
+    """Le eccezioni ErroreChiavi, ErroreRete ed ErroreLimite risalgono: fermano le chiamate API.
+    client=None: modalità senza rete (si usano solo venduti registrati e storico)."""
     ris = RisultatoRiga(riga, ricerca)
     for m in MERCATI:
         annunci: Dict[str, Annuncio] = {}
         troncato = False
         errore = ""
-        query = ricerca.query(m)
+        query = ricerca.query(m) if client is not None else []
         for q in query:
             try:
                 items, totale = client.cerca(q, m, usa_cache=usa_cache)
@@ -189,7 +210,12 @@ def analizza_riga(riga: Riga, ricerca: Ricerca, client, storico, cfg, adesso: da
         ris.mercati[m] = dm
 
         if storico is not None:
-            for cond in CONDIZIONI:
+            giorni_v = cfg.i("storico", "giorni_venduti")
+            dm.venduti = venduti_per_stato(ricerca, storico.vendite(ricerca.chiave_venduti, m, adesso, giorni_v))
+            if client is None:  # senza rete: niente osservazioni nuove né annunci spariti
+                dm.note.append("senza rete: valutato solo sui venduti registrati")
+                continue
+            for cond in STATI:
                 st = dm.stats.get(cond)
                 dm.precedente[cond] = storico.osservazione_precedente(ricerca.chiave, m, cond, adesso)
                 storico.salva_osservazione(esecuzione, adesso, ricerca.chiave, m, cond,
@@ -200,13 +226,11 @@ def analizza_riga(riga: Riga, ricerca: Ricerca, client, storico, cfg, adesso: da
             dm.spariti_oggi = storico.aggiorna_annunci(
                 ricerca.chiave, m,
                 [{"item_id": x.annuncio.item_id, "prezzo": x.annuncio.prezzo, "spedizione": x.spedizione,
-                  "totale": x.totale, "condizione": x.condizione, "paese": x.annuncio.paese}
+                  "totale": x.totale, "condizione": x.stato, "paese": x.annuncio.paese}
                  for x in dm.accettati],
                 adesso, completo=(not troncato and not errore))
             giorni_sp = cfg.i("storico", "giorni_spariti")
-            giorni_v = cfg.i("storico", "giorni_venduti")
-            for cond in CONDIZIONI:
+            for cond in STATI:
                 dm.spariti[cond] = storico.spariti(ricerca.chiave, m, cond, adesso, giorni_sp)
-                dm.venduti[cond] = storico.venduti(ricerca.chiave, m, cond, adesso, giorni_v)
             storico.salva()
     return ris

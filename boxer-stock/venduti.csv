@@ -1,4 +1,20 @@
-data;codice;descrizione;prezzo;spedizione;condizione;mercato;note
+data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita
 # Scrivi qui i prezzi di VENDITA REALI che vedi (venduti eBay aperti dal report, tue vendite).
-# Una riga per vendita. Le righe che iniziano con # sono ignorate. Esempio:
-# 2026-11-20;11 12 1 335 060;;155;9,90;usato;DE;visto nei venduti eBay.de
+# Una riga per vendita. Le righe che iniziano con # sono ignorate.
+# condizione: nuovo / revisionato / funzionante / da_revisionare; vuota = stato non indicato
+# mercato: DE o IT; vuoto = vale per tutti e due
+# unita: pezzo / coppia / set; vuota = dalla descrizione o dal tipo di pezzo
+# Esempio:
+# 2026-11-20;11 12 1 335 060;;155;9,90;funzionante;DE;visto nei venduti eBay.de;pezzo
+#
+# Coppie Bing 64/32 vendute su eBay negli ultimi 90 giorni (registrate il 13/12/2026;
+# stato non indicato, prezzo considerato comprensivo di spedizione)
+2026-12-13;;coppia carburatori Bing 64/32;743;;;;venduti eBay 90 gg;coppia
+2026-12-13;;coppia carburatori Bing 64/32;728;;;;venduti eBay 90 gg;coppia
+2026-12-13;;coppia carburatori Bing 64/32;566;;;;venduti eBay 90 gg;coppia
+2026-12-13;;coppia carburatori Bing 64/32;491;;;;venduti eBay 90 gg;coppia
+2026-12-13;;coppia carburatori Bing 64/32;426;;;;venduti eBay 90 gg;coppia
+2026-12-13;;coppia carburatori Bing 64/32;417;;;;venduti eBay 90 gg;coppia
+2026-12-13;;coppia carburatori Bing 64/32;328;;;;venduti eBay 90 gg;coppia
+2026-12-13;;coppia carburatori Bing 64/32;289;;;;venduti eBay 90 gg;coppia
+2026-12-13;;coppia carburatori Bing 64/32;185;;;;venduti eBay 90 gg;coppia

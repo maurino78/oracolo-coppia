@@ -4,9 +4,13 @@ Modello (tutto configurabile in config.ini):
 
   prezzo realizzabile (spedizione compresa) = quanto paga davvero l'acquirente di quel mercato
       fonte, in ordine di affidabilità:
-        1. venduti registrati da te (venduti.csv)
+        1. venduti registrati da te (venduti.csv) dello stesso stato; se lo stato non è indicato
+           e i venduti sono almeno 5, percentili: da revisionare 25°, funzionante 50°, revisionato 75°
         2. annunci spariti tra un controllo e l'altro (quasi sempre venduti) x fattore_prezzo_spariti
         3. mediana degli annunci attivi x fattore_prezzo_venduto (chi vende chiede più di quanto incassa)
+        4. senza dati per quello stato: dagli altri stati con i fattori di [stati]
+      per i pezzi revisionabili si calcola anche lo scenario "revisionato" (prezzo da revisionato
+      meno ricambi e ore di [revisione_pezzi]) e si tiene quello che permette di pagare di più
   - spedizione reale dall'Italia verso quel mercato (per classe di ingombro)
   - imballo
   - commissioni eBay (sul totale pagato, spedizione compresa) + IVA sulle commissioni se non la recuperi
@@ -23,10 +27,11 @@ from __future__ import annotations
 
 import statistics
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from .analisi import DatiMercato, RisultatoRiga
 from .ricerca import MERCATI
+from .stati import NOME_STATO, PEZZI_PER_UNITA, STATI, STATI_USATO
 
 FATTORE_FIDUCIA = {"alta": 1.0, "media": 0.9, "bassa": 0.7, "nessuna": 0.0}
 ORDINE_FIDUCIA = ["nessuna", "bassa", "media", "alta"]
@@ -89,46 +94,116 @@ class StimaMercato:
         return self.rif_totale - self.costi["spedizione"]
 
 
-def stima_mercato(dm: DatiMercato, cond: str, classe: str, cfg) -> Optional[StimaMercato]:
-    st = dm.stats.get(cond)
-    altra = "nuovo" if cond == "usato" else "usato"
-    st_altra = dm.stats.get(altra)
-    venduti = dm.venduti.get(cond) or []
-    spariti = dm.spariti.get(cond) or []
-    med = st.mediana if st else None
+def percentile(valori: List[float], pct: float) -> float:
+    """Percentile con interpolazione lineare (metodo 'inclusivo': 0 = minimo, 100 = massimo)."""
+    v = sorted(valori)
+    if len(v) == 1:
+        return v[0]
+    pos = (len(v) - 1) * pct / 100
+    i = int(pos)
+    if i >= len(v) - 1:
+        return v[-1]
+    return v[i] + (v[i + 1] - v[i]) * (pos - i)
+
+
+def _quantile_stato(stato: str, cfg) -> float:
+    if stato == "da_revisionare":
+        return cfg.f("stati", "quantile_da_revisionare")
+    if stato == "revisionato":
+        return cfg.f("stati", "quantile_revisionato")
+    return 50.0
+
+
+def _prezzo_diretto(dm: DatiMercato, stato: str, cfg) -> Optional[Tuple[float, str, str, int]]:
+    """(prezzo, fonte, fiducia, n) da dati di QUELLO stato, None se mancano."""
+    venduti = dm.venduti.get(stato) or []
     if venduti:
-        rif = statistics.median(venduti)
-        fonte = "venduti registrati ({})".format(len(venduti))
-        fiducia = "alta" if len(venduti) >= 3 else "media"
-        n = len(venduti)
-    elif len(spariti) >= 3:
-        rif = statistics.median(spariti) * cfg.f("vendita", "fattore_prezzo_spariti")
-        fonte = "annunci spariti, prob. venduti ({})".format(len(spariti))
-        fiducia = "alta" if len(spariti) >= 6 else "media"
-        n = len(spariti)
-    elif st:
-        rif = st.mediana * cfg.f("vendita", "fattore_prezzo_venduto")
-        fonte = "annunci attivi ({})".format(st.n)
-        fiducia = fiducia_statistiche(st.n, st.dispersione)
-        n = st.n
-    elif st_altra:
-        rif = st_altra.mediana * cfg.f("vendita", "fattore_prezzo_venduto")
-        if cond == "usato":
-            rif *= cfg.f("vendita", "fattore_usato_da_nuovo")
-            fonte = "stimato dai prezzi del nuovo/NOS ({})".format(st_altra.n)
-        else:
-            fonte = "stimato dai prezzi dell'usato ({}), prudente".format(st_altra.n)
-        fiducia = "bassa"
-        n = st_altra.n
-    else:
+        return (statistics.median(venduti), "venduti registrati {} ({})".format(NOME_STATO[stato], len(venduti)),
+                "alta" if len(venduti) >= 3 else "media", len(venduti))
+    generici = dm.venduti.get("usato") or []
+    if stato in STATI_USATO and len(generici) >= cfg.i("stati", "min_venduti_quantili"):
+        q = _quantile_stato(stato, cfg)
+        return (percentile(generici, q),
+                "venduti registrati senza stato ({}), {}° percentile".format(len(generici), int(round(q))),
+                "media", len(generici))
+    if stato == "funzionante" and generici:  # pochi venduti senza stato: valgono come funzionante
+        return (statistics.median(generici), "venduti registrati senza stato ({})".format(len(generici)),
+                "media" if len(generici) >= 3 else "bassa", len(generici))
+    spariti = dm.spariti.get(stato) or []
+    if len(spariti) >= 3:
+        return (statistics.median(spariti) * cfg.f("vendita", "fattore_prezzo_spariti"),
+                "annunci {} spariti, prob. venduti ({})".format(NOME_STATO[stato], len(spariti)),
+                "alta" if len(spariti) >= 6 else "media", len(spariti))
+    st = dm.stats.get(stato)
+    if st:
+        return (st.mediana * cfg.f("vendita", "fattore_prezzo_venduto"),
+                "annunci attivi {} ({})".format(NOME_STATO[stato], st.n),
+                fiducia_statistiche(st.n, st.dispersione), st.n)
+    return None
+
+
+def prezzo_stato(dm: DatiMercato, stato: str, cfg) -> Optional[Tuple[float, str, str, int]]:
+    """Prezzo realizzabile per uno stato. Se per quello stato non ci sono dati lo si ricava dagli
+    altri stati con i fattori di [stati] (un livello di fiducia in meno)."""
+    if stato not in STATI:  # "usato" generico = funzionante
+        stato = "funzionante"
+    diretto = _prezzo_diretto(dm, stato, cfg)
+    if diretto:
+        return diretto
+    fonti = []
+    for altro in STATI:
+        if altro == stato:
+            continue
+        d = _prezzo_diretto(dm, altro, cfg)
+        if d:
+            fonti.append((altro, d))
+    if not fonti:
         return None
+    # base preferita: i venduti reali, poi la fiducia più alta, poi più dati
+    fonti.sort(key=lambda f: (f[1][1].startswith("venduti"), ORDINE_FIDUCIA.index(f[1][2]), f[1][3]),
+               reverse=True)
+    altro, (prezzo, fonte, fid, n) = fonti[0]
+    fattore = cfg.f("stati", stato) / cfg.f("stati", altro)
+    fid = ORDINE_FIDUCIA[max(1, ORDINE_FIDUCIA.index(fid) - 1)]
+    return (prezzo * fattore, "stimato da {}: {} x {:.2f}".format(NOME_STATO[altro], fonte, fattore), fid, n)
+
+
+def stima_mercato(dm: DatiMercato, stato: str, classe: str, cfg) -> Optional[StimaMercato]:
+    p = prezzo_stato(dm, stato, cfg)
+    if p is None:
+        return None
+    rif, fonte, fiducia, n = p
+    st = dm.stats.get(stato)
     costi = costi_unitari(rif, dm.mercato, classe, cfg)
-    return StimaMercato(dm.mercato, round(rif, 2), fonte, fiducia, n, med, costi, round(rif - sum(costi.values()), 2))
+    return StimaMercato(dm.mercato, round(rif, 2), fonte, fiducia, n, st.mediana if st else None, costi,
+                        round(rif - sum(costi.values()), 2))
+
+
+@dataclass
+class Scenario:
+    """Un modo di vendere la riga: così com'è, oppure dopo averla revisionata."""
+    nome: str  # "cosi" / "revisionato"
+    stato: str
+    mercati: Dict[str, Optional[StimaMercato]] = field(default_factory=dict)
+    migliore: Optional[str] = None
+    costo_revisione_unit: float = 0.0  # per unità venduta (una coppia = due pezzi)
+    netto_unit: float = 0.0  # già tolto il costo della revisione
+    incasso_unit: float = 0.0
+    fiducia: str = "nessuna"
+    probabilita: List[float] = field(default_factory=list)
+    atteso_netto: float = 0.0
+    atteso_incasso: float = 0.0
+    max_riga: float = 0.0
+
+    @property
+    def stima(self) -> Optional[StimaMercato]:
+        return self.mercati.get(self.migliore) if self.migliore else None
 
 
 @dataclass
 class Valutazione:
-    condizione: str
+    stato: str
+    unita: str
     classe: str
     quantita: int
     mercati: Dict[str, Optional[StimaMercato]] = field(default_factory=dict)
@@ -143,6 +218,13 @@ class Valutazione:
     max_riga: float = 0.0
     diff_de_it_pct: Optional[float] = None
     note: List[str] = field(default_factory=list)
+    cosi: Optional[Scenario] = None
+    revisione: Optional[Scenario] = None  # None se il pezzo non si revisiona
+    scelto: str = "cosi"  # quale scenario entra nel conto del lotto
+
+    @property
+    def condizione(self) -> str:  # compatibilità con la 2.0
+        return self.stato
 
     @property
     def stima(self) -> Optional[StimaMercato]:
@@ -150,7 +232,8 @@ class Valutazione:
 
     @property
     def valore_mercato(self) -> float:
-        s = self.stima
+        """Valore di mercato della riga COSÌ COM'È."""
+        s = self.cosi.stima if self.cosi else None
         return s.rif_totale * self.quantita if s else 0.0
 
 
@@ -188,45 +271,79 @@ def massimo_da_pagare(netto: float, incasso: float, cfg, fissi: float = 0.0) -> 
     return lo
 
 
-def valuta(ris: RisultatoRiga, cfg) -> Valutazione:
-    cond = ris.riga.condizione or cfg.s("vendita", "condizione_predefinita")
+def _scenario(ris: RisultatoRiga, nome: str, stato: str, cfg, costo_rev: float = 0.0) -> Scenario:
+    sc = Scenario(nome, stato, costo_revisione_unit=costo_rev)
     classe = ris.ricerca.classe
-    v = Valutazione(cond, classe, ris.riga.quantita)
     for m in MERCATI:
         dm = ris.mercati.get(m)
-        v.mercati[m] = stima_mercato(dm, cond, classe, cfg) if dm else None
-    validi = [s for s in v.mercati.values() if s is not None]
+        sc.mercati[m] = stima_mercato(dm, stato, classe, cfg) if dm else None
+    validi = [x for x in sc.mercati.values() if x is not None]
     if not validi:
+        return sc
+    # mercato migliore = netto ATTESO più alto: un prezzo alto visto su 1-2 annunci vale meno
+    # di uno un po' più basso confermato da tanti annunci o da vendite reali
+    validi.sort(key=lambda x: x.netto * FATTORE_FIDUCIA[x.fiducia], reverse=True)
+    best = validi[0]
+    sc.migliore = best.mercato
+    sc.netto_unit = round(best.netto - costo_rev, 2)
+    sc.incasso_unit = best.rif_totale
+    sc.fiducia = best.fiducia
+    base = cfg.f("vendita", "quota_vendita") * FATTORE_FIDUCIA[sc.fiducia]
+    pieni = max(1, cfg.i("vendita", "pezzi_pieno_valore"))
+    rid = cfg.f("vendita", "riduzione_pezzi_oltre")
+    q = ris.riga.quantita
+    sc.probabilita = [round(base if i < pieni else base * rid, 3) for i in range(q)]
+    if sc.netto_unit > 0:
+        sc.atteso_netto = sum(p * sc.netto_unit for p in sc.probabilita)
+        sc.atteso_incasso = sum(p * sc.incasso_unit for p in sc.probabilita)
+        sc.max_riga = massimo_da_pagare(sc.atteso_netto, sc.atteso_incasso, cfg)
+    return sc
+
+
+def valuta(ris: RisultatoRiga, cfg) -> Valutazione:
+    stato = ris.ricerca.stato or ris.riga.condizione or cfg.condizione_predefinita
+    unita = ris.ricerca.unita
+    v = Valutazione(stato, unita, ris.ricerca.classe, ris.riga.quantita)
+    v.cosi = _scenario(ris, "cosi", stato, cfg)
+
+    voce = ris.ricerca.voce.nome if ris.ricerca.voce else ""
+    rev = cfg.costo_revisione(voce) if stato in ("da_revisionare", "funzionante") else None
+    if rev is not None:
+        costo = rev[2] * PEZZI_PER_UNITA.get(unita, 1)
+        v.revisione = _scenario(ris, "revisionato", "revisionato", cfg, costo)
+
+    sc = v.cosi
+    if v.revisione and v.revisione.migliore and (sc.migliore is None or v.revisione.max_riga > sc.max_riga):
+        sc = v.revisione
+        v.scelto = "revisionato"
+    v.mercati = sc.mercati
+    v.migliore = sc.migliore
+    v.netto_unit, v.incasso_unit, v.fiducia = sc.netto_unit, sc.incasso_unit, sc.fiducia
+    v.probabilita = sc.probabilita
+    if v.migliore is None:
         v.note.append("nessun prezzo trovato: controlla a mano con i link")
         ris.valutazione = v
         return v
-    # mercato migliore = netto ATTESO più alto: un prezzo alto visto su 1-2 annunci vale meno
-    # di uno un po' più basso confermato da tanti annunci o da vendite reali
-    validi.sort(key=lambda s: s.netto * FATTORE_FIDUCIA[s.fiducia], reverse=True)
-    best = validi[0]
-    v.migliore = best.mercato
-    v.netto_unit = best.netto
-    v.incasso_unit = best.rif_totale
-    v.fiducia = best.fiducia
     de, it = v.mercati.get("EBAY_DE"), v.mercati.get("EBAY_IT")
     if de and it and it.rif_totale > 0:
         v.diff_de_it_pct = (de.rif_totale - it.rif_totale) / it.rif_totale * 100
-
-    base = cfg.f("vendita", "quota_vendita") * FATTORE_FIDUCIA[v.fiducia]
     pieni = max(1, cfg.i("vendita", "pezzi_pieno_valore"))
-    rid = cfg.f("vendita", "riduzione_pezzi_oltre")
-    v.probabilita = [round(base if i < pieni else base * rid, 3) for i in range(v.quantita)]
     if v.quantita > pieni:
         v.note.append("{} pezzi uguali: oltre i primi {} si conta una vendita meno probabile".format(v.quantita, pieni))
+    if v.revisione and v.revisione.migliore and v.cosi.migliore:
+        if v.scelto == "revisionato":
+            v.note.append("conviene revisionarlo: massimo {:.0f} € contro {:.0f} € così com'è".format(
+                v.revisione.max_riga, v.cosi.max_riga))
+        else:
+            v.note.append("conviene venderlo così com'è: massimo {:.0f} € contro {:.0f} € revisionandolo".format(
+                v.cosi.max_riga, v.revisione.max_riga))
 
     if v.netto_unit < cfg.f("vendita", "soglia_inserzione_singola"):
         v.blocco = True
         v.note.append("netto per pezzo {:.0f} €: non conviene un'inserzione singola, vendi in blocco "
                       "o insieme ad altri pezzi (non conteggiato nel massimo)".format(v.netto_unit))
     else:
-        v.atteso_netto = sum(p * v.netto_unit for p in v.probabilita)
-        v.atteso_incasso = sum(p * v.incasso_unit for p in v.probabilita)
-        v.max_riga = massimo_da_pagare(v.atteso_netto, v.atteso_incasso, cfg)
+        v.atteso_netto, v.atteso_incasso, v.max_riga = sc.atteso_netto, sc.atteso_incasso, sc.max_riga
     if v.fiducia == "bassa":
         v.note.append("pochi dati: prezzo da confermare con i venduti (link)")
     ris.valutazione = v
@@ -250,9 +367,13 @@ class Riepilogo:
     in_blocco: int
     senza_prezzo: int
     fiducia_bassa: int
+    prezzo_richiesto: Optional[float] = None
+    utile_al_richiesto: Optional[float] = None
+    rendimento_al_richiesto_pct: Optional[float] = None
 
 
-def riepiloga(risultati: List[RisultatoRiga], cfg, costi_fissi: float = 0.0) -> Riepilogo:
+def riepiloga(risultati: List[RisultatoRiga], cfg, costi_fissi: float = 0.0,
+              prezzo_richiesto: Optional[float] = None) -> Riepilogo:
     vals = [r.valutazione for r in risultati if r.valutazione is not None]
     netto = sum(v.atteso_netto for v in vals)
     incasso = sum(v.atteso_incasso for v in vals)
@@ -262,7 +383,11 @@ def riepiloga(risultati: List[RisultatoRiga], cfg, costi_fissi: float = 0.0) -> 
     for v in vals:
         if v.migliore and not v.blocco:
             per_m[v.migliore] += v.quantita
+    ut_rich = utile(prezzo_richiesto, netto, incasso, cfg, costi_fissi) if prezzo_richiesto is not None else None
     return Riepilogo(
+        prezzo_richiesto=prezzo_richiesto,
+        utile_al_richiesto=ut_rich,
+        rendimento_al_richiesto_pct=(ut_rich / prezzo_richiesto * 100) if prezzo_richiesto else None,
         righe=len(risultati),
         pezzi=sum(r.riga.quantita for r in risultati),
         valore_mercato=sum(v.valore_mercato for v in vals),

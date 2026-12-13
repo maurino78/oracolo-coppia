@@ -50,8 +50,14 @@ class TestDemo(unittest.TestCase):
         self.assertIn("kleinanzeigen.de", h)
         with open(csv_files[0], encoding="utf-8-sig") as fh:
             righe = list(csv.reader(fh, delimiter=";"))
-        self.assertEqual(len(righe), 14)  # intestazione + 13 righe
+        self.assertEqual(len(righe), 15)  # intestazione + 14 righe
         self.assertIn("max_riga", righe[0])
+        self.assertIn("max_revisionato", righe[0])
+        # coppia di carburatori: solo coppie, stati separati, scenario revisione
+        self.assertIn("unità diversa", h)
+        self.assertIn("sigla diversa", h)
+        self.assertIn("conviene venderlo così com", h)
+        self.assertIn("revisionato: vale", h)
         # rumore filtrato: la testata destra e la R900RT non devono finire nei prezzi
         self.assertIn("lato opposto", h)
         self.assertIn("modello diverso", h)
@@ -114,6 +120,27 @@ class TestEsecuzioneNormale(unittest.TestCase):
         codice, out = esegui(["--no-apri"], self.base)
         self.assertEqual(codice, 2)
         self.assertIn("--demo", out)
+
+    def test_offline_taratura_bing(self):
+        """Senza rete e senza chiavi: valuta con i venduti registrati (il caso reale delle coppie Bing)."""
+        os.remove(os.path.join(self.base, "ebay_chiavi.txt"))
+        with open(os.path.join(self.base, "venduti.csv"), "w", encoding="utf-8") as fh:
+            fh.write("data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita\n")
+            for p in (743, 728, 566, 491, 426, 417, 328, 289, 185):
+                fh.write(";;coppia carburatori Bing 64/32;{};;;;;coppia\n".format(p))
+            fh.write(";;carburatore Bing 64/32 sinistro;150;;;;;\n")  # un singolo: non deve contare
+        with open(os.path.join(self.base, "lotto.csv"), "w", encoding="utf-8") as fh:
+            fh.write("codice;descrizione;quantita\n;coppia Bing 64/32/2030 + 64/32/2040 R65, da revisionare, "
+                     "completa, pistoni di ricambio inclusi;1\n")
+        codice, out = esegui(["lotto.csv", "--offline", "--prezzo-richiesto", "249", "--no-apri"], self.base)
+        self.assertEqual(codice, 0, out)
+        self.assertIn("SENZA RETE", out)
+        self.assertIn("25° percentile", out)
+        self.assertIn("da revisionare · coppia", out)
+        self.assertIn("MASSIMO DA PAGARE:                    124 €", out)
+        self.assertIn("Offerta d'apertura:                    75 €", out)
+        self.assertIn("SOPRA il massimo", out)
+        self.assertIn("venderlo COSÌ COM'È", out)
 
     def test_manca_il_file(self):
         codice, out = esegui(["--no-apri", "non_esiste.csv"], self.base)
