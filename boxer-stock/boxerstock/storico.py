@@ -5,7 +5,7 @@ Cosa si salva (il minimo indispensabile):
 - annunci_visti: id annuncio, prezzo, spedizione, condizione, paese, prima/ultima volta visto.
   Niente titoli, foto o venditori. Serve a capire quali annunci SPARISCONO tra un controllo e
   l'altro: sono (quasi sempre) venduti, e il loro prezzo è il dato più vicino al venduto reale;
-- vendite: i prezzi di vendita reali che registri tu in venduti.csv (con stato e unità);
+- vendite: venduti, invenduti e annunci Kleinanzeigen che registri tu in venduti.csv;
 - cache: risposte API recenti (con titoli), cancellate dopo 'cache_ore' ore;
 - chiamate: contatore giornaliero delle chiamate API, per non sforare il limite.
 """
@@ -64,6 +64,10 @@ class Storico:
         os.makedirs(cartella, exist_ok=True)
         self.db = sqlite3.connect(percorso)
         self.db.executescript(SCHEMA)
+        try:  # storici della 2.1: aggiunge la colonna esito (venduto / invenduto / annuncio)
+            self.db.execute("ALTER TABLE vendite ADD COLUMN esito TEXT DEFAULT 'venduto'")
+        except sqlite3.OperationalError:
+            pass
         self.db.commit()
 
     def chiudi(self):
@@ -146,29 +150,37 @@ class Storico:
         for v in venduti:
             try:
                 c = self.db.execute(
-                    "INSERT OR IGNORE INTO vendite(data,chiave,descrizione,mercato,stato,unita,prezzo,spedizione,note)"
-                    " VALUES (?,?,?,?,?,?,?,?,?)",
+                    "INSERT OR IGNORE INTO vendite(data,chiave,descrizione,mercato,stato,unita,prezzo,spedizione,"
+                    "note,esito) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (v.data, chiave_da(v), v.descrizione, v.mercato, v.condizione, v.unita, v.prezzo,
-                     v.spedizione, v.note))
+                     v.spedizione, v.note, getattr(v, "esito", "venduto")))
                 nuovi += c.rowcount
             except sqlite3.Error:
                 continue
         self.db.commit()
         return nuovi
 
-    def vendite(self, chiave: str, mercato: str, adesso: datetime, giorni: int) -> List[tuple]:
-        """(descrizione, unita, stato, totale) dei venduti registrati per quella chiave e mercato
-        (mercato 'TUTTI' vale per entrambi). Senza data valgono sempre."""
-        righe = self.db.execute(
-            "SELECT data, descrizione, unita, stato, prezzo, spedizione FROM vendite"
-            " WHERE chiave=? AND (mercato=? OR mercato='TUTTI')", (chiave, mercato)).fetchall()
+    def manuali(self, chiave: str, mercato: str, adesso: datetime, giorni: int,
+                esito: Optional[str] = None) -> List[tuple]:
+        """(descrizione, unita, stato, totale) registrati in venduti.csv per quella chiave e mercato.
+        mercato 'EBAY_DE'/'EBAY_IT' comprende anche le righe 'TUTTI'; 'KA' = annunci Kleinanzeigen.
+        esito: 'venduto', 'invenduto', 'annuncio' oppure None (tutti). Senza data valgono sempre."""
+        sql = ("SELECT data, descrizione, unita, stato, prezzo, spedizione, COALESCE(esito,'venduto') FROM vendite"
+               " WHERE chiave=? AND (mercato=? OR (mercato='TUTTI' AND ? <> 'KA'))")
+        righe = self.db.execute(sql, (chiave, mercato, mercato)).fetchall()
         limite = adesso - timedelta(days=giorni)
         out = []
-        for data, descr, unita, stato, prezzo, sped in righe:
+        for data, descr, unita, stato, prezzo, sped, es in righe:
+            if esito and es != esito:
+                continue
             dt = _data_flessibile(data)
             if dt is None or dt >= limite:
                 out.append((descr, unita, stato, prezzo + (sped or 0)))
         return out
+
+    def vendite(self, chiave: str, mercato: str, adesso: datetime, giorni: int) -> List[tuple]:
+        """Solo i VENDUTI: (descrizione, unita, stato, totale)."""
+        return self.manuali(chiave, mercato, adesso, giorni, "venduto")
 
     # ------------------------------------------------------------ cache
     def pulisci_cache(self, adesso: datetime, ore: float) -> None:

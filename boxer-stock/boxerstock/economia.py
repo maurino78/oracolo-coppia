@@ -194,10 +194,34 @@ class Scenario:
     atteso_netto: float = 0.0
     atteso_incasso: float = 0.0
     max_riga: float = 0.0
+    n_venduti: int = 0  # inserzioni concluse registrate (mercato migliore)
+    n_invenduti: int = 0
+    fonte_probabilita: str = ""
 
     @property
     def stima(self) -> Optional[StimaMercato]:
         return self.mercati.get(self.migliore) if self.migliore else None
+
+    @property
+    def quota_venduto(self) -> Optional[float]:
+        tot = self.n_venduti + self.n_invenduti
+        return self.n_venduti / tot if tot else None
+
+
+def probabilita_base(dm: Optional[DatiMercato], fiducia: str, cfg) -> Tuple[float, str, int, int]:
+    """Probabilità di vendere un'unità. Se in venduti.csv ci sono abbastanza inserzioni concluse
+    (vendute + invendute), si usa la percentuale REALE di venduto; altrimenti quota_vendita x fiducia."""
+    nv = sum(len(x) for x in dm.venduti.values()) if dm else 0
+    ni = sum(len(x) for x in dm.invenduti.values()) if dm else 0
+    if ni and nv + ni >= cfg.i("vendita", "min_conclusi"):
+        p = min(nv / (nv + ni), cfg.f("vendita", "quota_vendita_massima"))
+        return p, "venduto il {:.0f}% delle inserzioni concluse ({} su {})".format(
+            nv / (nv + ni) * 100, nv, nv + ni), nv, ni
+    p = cfg.f("vendita", "quota_vendita") * FATTORE_FIDUCIA[fiducia]
+    motivo = "stima: quota_vendita {:.2f} x fiducia {}".format(cfg.f("vendita", "quota_vendita"), fiducia)
+    if nv and not ni:
+        motivo += " (registra anche gli INVENDUTI per avere la percentuale reale)"
+    return p, motivo, nv, ni
 
 
 @dataclass
@@ -288,7 +312,8 @@ def _scenario(ris: RisultatoRiga, nome: str, stato: str, cfg, costo_rev: float =
     sc.netto_unit = round(best.netto - costo_rev, 2)
     sc.incasso_unit = best.rif_totale
     sc.fiducia = best.fiducia
-    base = cfg.f("vendita", "quota_vendita") * FATTORE_FIDUCIA[sc.fiducia]
+    base, sc.fonte_probabilita, sc.n_venduti, sc.n_invenduti = probabilita_base(
+        ris.mercati.get(best.mercato), sc.fiducia, cfg)
     pieni = max(1, cfg.i("vendita", "pezzi_pieno_valore"))
     rid = cfg.f("vendita", "riduzione_pezzi_oltre")
     q = ris.riga.quantita
@@ -307,6 +332,8 @@ def valuta(ris: RisultatoRiga, cfg) -> Valutazione:
     v.cosi = _scenario(ris, "cosi", stato, cfg)
 
     voce = ris.ricerca.voce.nome if ris.ricerca.voce else ""
+    # Lo scenario revisione si calcola solo se lo chiedi: finché i pezzi non sono in officina non si sa
+    # cosa c'è da fare. Colonna 'revisione' con un importo = calcolalo per quella riga.
     revisionabile = stato in ("da_revisionare", "funzionante")
     su_misura = getattr(ris.riga, "revisione", None)
     costo = None
@@ -314,7 +341,7 @@ def valuta(ris: RisultatoRiga, cfg) -> Valutazione:
         if su_misura >= 0:  # costo scritto nella riga: ogni lotto è un caso a parte
             costo = su_misura
             v.note.append("revisione: costo indicato nella riga, {:.0f} €".format(su_misura))
-    elif revisionabile:
+    elif revisionabile and cfg.s("revisione", "attiva").lower() in ("si", "sì", "yes", "1", "true"):
         rev = cfg.costo_revisione(voce)
         if rev is not None:
             costo = rev[2] * PEZZI_PER_UNITA.get(unita, 1)
@@ -355,8 +382,38 @@ def valuta(ris: RisultatoRiga, cfg) -> Valutazione:
         v.atteso_netto, v.atteso_incasso, v.max_riga = sc.atteso_netto, sc.atteso_incasso, sc.max_riga
     if v.fiducia == "bassa":
         v.note.append("pochi dati: prezzo da confermare con i venduti (link)")
+    v.note.append("probabilità di vendita {:.0f}%: {}".format(v.probabilita[0] * 100, sc.fonte_probabilita)
+                  if v.probabilita else sc.fonte_probabilita)
+    dm = ris.mercati.get(v.migliore)
+    inv = [x for xs in dm.invenduti.values() for x in xs] if dm else []
+    if inv:
+        mi = statistics.median(inv)
+        v.note.append("invenduti: {} inserzioni, mediana {:.0f} €{}".format(
+            len(inv), mi, " (il prezzo stimato è sopra: rischio di non vendere)" if v.incasso_unit > mi else ""))
+    _nota_kleinanzeigen(ris, v)
     ris.valutazione = v
     return v
+
+
+def _nota_kleinanzeigen(ris: RisultatoRiga, v: Valutazione) -> None:
+    """Confronto con i prezzi chiesti su Kleinanzeigen (Germania, privati): dove si può comprare."""
+    ka = getattr(ris, "kleinanzeigen", None) or {}
+    stesso = ka.get(v.stato) or []
+    tutti = [x for xs in ka.values() for x in xs]
+    if not tutti:
+        return
+    base, cosa = (stesso, NOME_STATO.get(v.stato, v.stato)) if stesso else (tutti, "tutti gli stati")
+    med = statistics.median(base)
+    testo = "Kleinanzeigen: {} ({}), prezzo chiesto {}{:.0f} € (da trattare)".format(
+        "1 annuncio" if len(base) == 1 else "{} annunci".format(len(base)), cosa,
+        "" if len(base) == 1 else "mediano ", med)
+    if v.max_riga and v.max_riga < med:
+        testo += ": il tuo massimo è sotto, in Germania non lo compri a questo prezzo"
+    elif v.max_riga:
+        testo += ": in Germania si trova anche sotto il tuo massimo"
+    if v.incasso_unit:
+        testo += "; rivendita stimata {:.0f} € ({:+.0f}%)".format(v.incasso_unit, (v.incasso_unit - med) / med * 100)
+    v.note.append(testo)
 
 
 @dataclass

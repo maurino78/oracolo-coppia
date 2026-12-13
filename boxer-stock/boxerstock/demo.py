@@ -19,7 +19,7 @@ from typing import List, Optional
 
 from .testo import compatta_numeri, normalizza
 
-CODICI_DEMO = """codice;descrizione;quantita;condizione
+CODICI_DEMO = """codice;descrizione;quantita;condizione;revisione
 11 12 1 335 060;cilindro R90/6;2;usato
 13 11 1 337 553;carburatore R100;2;usato
 ;testata sinistra R90S;1;usato
@@ -33,7 +33,7 @@ CODICI_DEMO = """codice;descrizione;quantita;condizione
 ;motorino avviamento R80;1;usato
 ;portatarga luminoso epoca R60/5;1;usato
 ;paraolio albero motore R100;5;nuovo
-;coppia carburatori Bing 64/32 R80 da revisionare;1;
+;coppia carburatori Bing 64/32 R80 da revisionare;1;;155
 """
 
 # venduti "registrati a mano" per mostrare la fonte più affidabile

@@ -1,9 +1,12 @@
-data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita
+data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita;esito
 # Scrivi qui i prezzi di VENDITA REALI che vedi (venduti eBay aperti dal report, tue vendite).
 # Una riga per vendita. Le righe che iniziano con # sono ignorate.
 # condizione: nuovo / revisionato / funzionante / da_revisionare; vuota = stato non indicato
 # mercato: DE o IT; vuoto = vale per tutti e due
 # unita: pezzo / coppia / set; vuota = dalla descrizione o dal tipo di pezzo
+# esito: venduto (o vuoto) / invenduto (inserzione eBay finita senza vendita: metti l'ultimo
+#   prezzo chiesto) / annuncio (prezzo chiesto, ancora in vendita)
+# mercato KA = annuncio Kleinanzeigen: riferimento per COMPRARE in Germania (sempre 'annuncio')
 # Esempio:
 # 2026-11-20;11 12 1 335 060;;155;9,90;funzionante;DE;visto nei venduti eBay.de;pezzo
 #
@@ -19,3 +22,12 @@ data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita
 2026-12-13;;coppia carburatori Bing 64/32;328;;;;venduti eBay 90 gg;coppia
 2026-12-13;;coppia carburatori Bing 64/32;289;;;;venduti eBay 90 gg;coppia
 2026-12-13;;coppia carburatori Bing 64/32;185;;;;venduti eBay 90 gg;coppia
+#
+# Kleinanzeigen: annunci di coppie Bing 64/32 visti il 13/12/2026 tramite ricerca web
+# (prezzi CHIESTI, "VB" = trattabile; data = giorno in cui li ho visti)
+2026-12-13;;coppia carburatori Bing 64/32/2030 64/32/2040 R65;249;;;KA;VB, prima 279 € - pubblicato 22/11/2025 (in vendita da oltre un anno);coppia
+2026-12-13;;coppia carburatori Bing 64/32/9 64/32/10 R75/5;249;;;KA;venditore professionale (Rebike-Teile) - pubblicato 07/06/2026;coppia
+2026-12-13;;coppia carburatori Bing 64/32/3 64/32/4 R75/5;329;;;KA;VB - pubblicato 20/10/2025;coppia
+2026-12-13;;coppia carburatori Bing 64/32/363 64/32/364 R100RS;210;;;KA;prima 220 € - pubblicato 13/06/2026;coppia
+2026-12-13;;coppia carburatori Bing 64/32/363 64/32/364 R80;460;;revisionato;KA;komplett überholt, VB, prima 510 € - pubblicato 05/06/2026;coppia
+2026-12-13;;coppia carburatori Bing 64/32/367 64/32/368 R80GS;410;;revisionato;KA;restauriert - da officina in chiusura;coppia

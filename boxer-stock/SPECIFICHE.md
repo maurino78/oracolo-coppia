@@ -66,7 +66,9 @@ In ordine di priorità, per lo stato della riga:
 4. **annunci attivi** dello stesso stato → mediana × `fattore_prezzo_venduto` (0,85); fiducia da numero e dispersione;
 5. **altri stati** → prezzo della fonte migliore × (fattore stato / fattore stato fonte) con `[stati]`: nuovo 1,8 · revisionato 1,35 · funzionante 1 · da revisionare 0,55; fiducia un livello sotto.
 
-I venduti valgono per la riga se: stessa chiave (codice, oppure tipo di pezzo), stessa unità, modello e sigle compatibili (un venduto "64/32" vale per "64/32/2030"; senza modello vale per tutti), mercato uguale o "entrambi", entro `giorni_venduti` (365).
+I venduti valgono per la riga se: stessa chiave (codice, oppure tipo di pezzo), stessa unità, modello e sigle compatibili (un venduto "64/32" vale per "64/32/2030"; senza modello vale per tutti), mercato uguale o "entrambi", entro `giorni_venduti` (120 giorni: contano gli ultimi mesi).
+
+**Inserzioni concluse e Kleinanzeigen** (colonna `esito` di `venduti.csv`): `venduto`, `invenduto` (inserzione finita senza vendita), `annuncio` (prezzo chiesto). Il mercato `KA` (Kleinanzeigen) è sempre `annuncio` e **non** entra nel prezzo di vendita: è il riferimento di quanto si compra in Germania tra privati, confrontato con il massimo da pagare e con la rivendita stimata. Il programma non legge Kleinanzeigen da solo (condizioni d'uso): i dati si registrano a mano.
 
 ## 6. Conti per unità venduta
 
@@ -77,17 +79,17 @@ netto = prezzo realizzabile − spedizione reale dall'Italia (classe, mercato) �
 Commissioni professionali (dic. 2026): eBay.it 12% + 0,35 €/ordine + 0,35% adeguamento normativo; eBay.de 12% fino a 990 € e 3% oltre + 0,35 € (≤10 €) / 0,45 €; IVA sulle commissioni configurabile. Profilo privato: 0.
 
 **Mercato migliore** = netto × fiducia (alta 1 · media 0,9 · bassa 0,7) più alto.
-**Probabilità di vendita** = `quota_vendita` (0,85) × fiducia; oltre `pezzi_pieno_valore` (2) pezzi uguali × 0,6.
+**Probabilità di vendita** = percentuale **reale** di venduto (venduti / inserzioni concluse registrate, mercato migliore) quando le concluse sono almeno `min_conclusi` (5) e c'è almeno un invenduto, con tetto `quota_vendita_massima` (0,95); altrimenti `quota_vendita` (0,85) × fiducia. Il report mostra anche la mediana degli invenduti e avvisa se il prezzo stimato la supera. Oltre `pezzi_pieno_valore` (2) pezzi uguali × 0,6.
 Netto < `soglia_inserzione_singola` (8 €) → "vendi in blocco", escluso dal massimo.
 
 ## 7. Scenario revisione
 
-Per le righe *da revisionare* o *funzionanti* il cui tipo di pezzo è in `[revisione_pezzi]`:
+**Spento per impostazione** (`[revisione] attiva = no`): finché i pezzi non sono in officina non si sa cosa c'è da revisionare, quindi la valutazione si basa sul mercato reale dello stato dichiarato. Lo scenario si calcola solo per le righe con un importo nella colonna `revisione` (o per tutte con `attiva = si`), per le righe *da revisionare* o *funzionanti*:
 ```
 costo revisione = (ricambi + ore × tariffa_oraria) × pezzi per unità (coppia = 2)
 netto revisionato = netto al prezzo da revisionato − costo revisione
 ```
-Il costo si può scrivere **riga per riga** nella colonna `revisione` di `codici.csv` (euro per l'unità, ricambi + lavoro; `no` = non calcolare): vince su `config.ini`, perché ogni lotto è un caso a parte.
+Il costo si può scrivere **riga per riga** nella colonna `revisione` di `codici.csv` (euro per l'unità, ricambi + lavoro; `no` = non calcolare): vince su `config.ini`, perché ogni lotto è un caso a parte. Con `attiva = si` e colonna vuota si usa:
 Predefiniti per UN pezzo (ricambi €, ore): carburatore 25/1,5 (dati reali: 50 € di ricambi e al massimo 3 ore a coppia per la revisione completa, circa 2 ore per una leggera) · cilindro 30/1,5 · testata 80/4 · pinza freno 25/1 · pompa freno 25/1 · motorino avviamento 25/1,5 · alternatore 30/1,5 · ammortizzatore 60/1,5 · forcella 50/3 · cambio 120/6 · coppia conica 100/5; `tariffa_oraria` 35 €/h.
 Il report mostra **così com'è** (valore, netto, massimo) e **revisionato** (valore − revisione = netto, massimo) e dice **quale conviene**; nel lotto entra lo scenario con il massimo più alto.
 
@@ -128,7 +130,7 @@ HTML in un file unico, leggibile da telefono (righe a schede sotto 820 px): riqu
 
 ## 12. Test
 
-96 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline.
+100 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline.
 
 ## 13. Prove di taratura
 
@@ -153,3 +155,14 @@ Costo revisione carburatore aggiornato con i dati reali: 50 € di ricambi + 3 o
 | 155 € (completa, valore di config.ini) | 215 € | 151 € | +37 € (15%) |
 | 120 € (leggera, colonna `revisione` = 120) | 239 € | 167 € | +63 € (25%) |
 | `no` (venduto così com'è) | 127 € | 89 € | −65 € |
+
+### Terza prova: mercato reale, revisione non conteggiata
+Impostazione nuova: valutazione sul mercato reale dello stato dichiarato, revisione solo se chiesta, Kleinanzeigen come riferimento d'acquisto (6 annunci di coppie Bing 64/32 visti il 13/12/2026, prezzi chiesti).
+
+| Lotto | Prezzo di rivendita | Massimo | Apertura | Kleinanzeigen stesso set | Pagando il richiesto |
+|---|---|---|---|---|---|
+| R65 2030/2040 da revisionare, 249 € | 308 € (25° percentile) | 127 € | 89 € | 249 € VB, in vendita da oltre un anno (prima 279 €) | −65 € |
+| R75/5 9/10 revisionata, 350 € | 458 € (75° percentile) | 195 € | 136 € | 249 € (stato non indicato, venditore professionale) | −69 € |
+
+Revisionate in Germania (altri set): 410–460 € chiesti da privati, 520–699 € dai negozi specializzati.
+Manca ancora il dato più importante: gli **invenduti** eBay degli ultimi mesi (link "Conclusi" nel report), per avere la percentuale reale di venduto.

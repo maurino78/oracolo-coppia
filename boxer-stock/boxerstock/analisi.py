@@ -86,6 +86,7 @@ class DatiMercato:
     precedente: Dict[str, Optional[Tuple[str, float, int]]] = field(default_factory=dict)
     spariti: Dict[str, List[float]] = field(default_factory=dict)
     venduti: Dict[str, List[float]] = field(default_factory=dict)
+    invenduti: Dict[str, List[float]] = field(default_factory=dict)  # inserzioni finite senza vendita
     spariti_oggi: int = 0
     troncato: bool = False
     errore: str = ""
@@ -100,6 +101,8 @@ class RisultatoRiga:
     mercati: Dict[str, DatiMercato] = field(default_factory=dict)
     errore: str = ""
     valutazione: object = None  # economia.Valutazione
+    # annunci Kleinanzeigen registrati a mano (prezzi CHIESTI in Germania): dove comprare, non dove vendere
+    kleinanzeigen: Dict[str, List[float]] = field(default_factory=dict)
 
     @property
     def annunci_unici(self) -> int:
@@ -211,7 +214,10 @@ def analizza_riga(riga: Riga, ricerca: Ricerca, client, storico, cfg, adesso: da
 
         if storico is not None:
             giorni_v = cfg.i("storico", "giorni_venduti")
-            dm.venduti = venduti_per_stato(ricerca, storico.vendite(ricerca.chiave_venduti, m, adesso, giorni_v))
+            dm.venduti = venduti_per_stato(ricerca, storico.manuali(ricerca.chiave_venduti, m, adesso, giorni_v,
+                                                                    "venduto"))
+            dm.invenduti = venduti_per_stato(ricerca, storico.manuali(ricerca.chiave_venduti, m, adesso, giorni_v,
+                                                                      "invenduto"))
             if client is None:  # senza rete: niente osservazioni nuove né annunci spariti
                 dm.note.append("senza rete: valutato solo sui venduti registrati")
                 continue
@@ -233,4 +239,7 @@ def analizza_riga(riga: Riga, ricerca: Ricerca, client, storico, cfg, adesso: da
             for cond in STATI:
                 dm.spariti[cond] = storico.spariti(ricerca.chiave, m, cond, adesso, giorni_sp)
             storico.salva()
+    if storico is not None:
+        ris.kleinanzeigen = venduti_per_stato(
+            ricerca, storico.manuali(ricerca.chiave_venduti, "KA", adesso, cfg.i("storico", "giorni_venduti")))
     return ris

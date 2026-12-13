@@ -56,7 +56,8 @@ class TestDemo(unittest.TestCase):
         # coppia di carburatori: solo coppie, stati separati, scenario revisione
         self.assertIn("unità diversa", h)
         self.assertIn("sigla diversa", h)
-        self.assertIn("conviene venderlo così com", h)
+        self.assertIn("<b>conviene ", h)
+        self.assertIn("Conclusi eBay.de", h)
         self.assertIn("revisionato: vale", h)
         # rumore filtrato: la testata destra e la R900RT non devono finire nei prezzi
         self.assertIn("lato opposto", h)

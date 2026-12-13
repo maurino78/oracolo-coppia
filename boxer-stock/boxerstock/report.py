@@ -30,6 +30,8 @@ def link_manuali(r: Ricerca) -> List[Tuple[str, str]]:
     out = [
         ("Venduti eBay.de", "https://www.ebay.de/sch/i.html?_nkw={}&LH_Sold=1&LH_Complete=1".format(_q(de))),
         ("Venduti eBay.it", "https://www.ebay.it/sch/i.html?_nkw={}&LH_Sold=1&LH_Complete=1".format(_q(it))),
+        ("Conclusi eBay.de (venduti + invenduti)", "https://www.ebay.de/sch/i.html?_nkw={}&LH_Complete=1".format(_q(de))),
+        ("Conclusi eBay.it (venduti + invenduti)", "https://www.ebay.it/sch/i.html?_nkw={}&LH_Complete=1".format(_q(it))),
         ("Subito.it", "https://www.subito.it/annunci-italia/vendita/usato/?q={}".format(_q(it))),
         ("Kleinanzeigen.de", "https://www.kleinanzeigen.de/s-{}/k0".format(urllib.parse.quote(slug))),
         ("Louis.de", "https://www.google.com/search?q={}".format(_q("site:louis.de " + de))),
@@ -117,8 +119,10 @@ def _cella_mercato(ris: RisultatoRiga, m: str) -> str:
             righe.append('<span class="piccolo">{}: mediana {} ({})</span>'.format(
                 NOME_STATO[altra], euro(sa.mediana), sa.n))
     nv = sum(len(x) for x in dm.venduti.values())
-    if nv:
-        righe.append('<span class="piccolo">venduti registrati: {}</span>'.format(nv))
+    ni = sum(len(x) for x in dm.invenduti.values())
+    if nv or ni:
+        righe.append('<span class="piccolo">registrati: {} venduti, {} invenduti{}</span>'.format(
+            nv, ni, " ({:.0f}% venduto)".format(nv / (nv + ni) * 100) if ni else ""))
     if dm.spariti_oggi:
         righe.append('<span class="piccolo">{} annunci spariti dall\'ultimo controllo</span>'.format(dm.spariti_oggi))
     return "<br>".join(righe)

@@ -169,12 +169,15 @@ class Venduto:
     mercato: str  # EBAY_DE, EBAY_IT o TUTTI
     note: str = ""
     unita: str = ""  # pezzo/coppia/set, '' = dalla descrizione o dal dizionario
+    esito: str = "venduto"  # venduto / invenduto (inserzione finita senza vendita) / annuncio (prezzo chiesto)
 
 
 def _mercato(v: str) -> str:
     n = normalizza(v)
+    if n in ("ka", "kleinanzeigen", "kleinanzeigen.de", "ebay kleinanzeigen") or "kleinanzeigen" in n:
+        return "KA"  # annunci tra privati in Germania: riferimento per COMPRARE, non per vendere
     if (n in ("de", "ebay_de", "ebay-de", "ebay.de", "germania", "deutschland") or n.endswith(" de")
-            or n.endswith(".de") or "kleinanzeigen" in n or "germania" in n):
+            or n.endswith(".de") or "germania" in n):
         return "EBAY_DE"
     if n in ("it", "ebay_it", "ebay-it", "ebay.it", "italia", "subito") or n.endswith(" it") or n.endswith(".it"):
         return "EBAY_IT"
@@ -183,15 +186,28 @@ def _mercato(v: str) -> str:
 
 
 _COLONNE_VENDUTI = ("data", "codice", "descrizione", "prezzo", "spedizione", "condizione", "mercato", "note",
-                    "unita")
+                    "unita", "esito")
+
+
+def _esito(v: str) -> str:
+    n = normalizza(v)
+    if not n or n in ("venduto", "venduta", "v", "sold", "verkauft"):
+        return "venduto"
+    if n in ("invenduto", "invenduta", "non venduto", "non venduta", "i", "unsold", "nicht verkauft", "scaduto",
+             "finito", "concluso senza vendita"):
+        return "invenduto"
+    if n in ("annuncio", "in vendita", "chiesto", "a", "angebot", "richiesta"):
+        return "annuncio"
+    return "?"
 
 
 def leggi_venduti(percorso: str) -> Tuple[List[Venduto], List[str]]:
-    """venduti.csv: data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita
+    """venduti.csv: data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita;esito
 
     Prezzi di vendita REALI che hai visto (venduti eBay aperti a mano, tue vendite...).
     Le ultime colonne si possono omettere. condizione: nuovo / revisionato / funzionante /
-    da_revisionare, oppure vuota o 'usato' se lo stato non lo sai. mercato vuoto = vale per DE e IT."""
+    da_revisionare, oppure vuota o 'usato' se lo stato non lo sai. mercato vuoto = vale per DE e IT;
+    KA = annuncio Kleinanzeigen (riferimento d'acquisto). esito: venduto (vuoto), invenduto, annuncio."""
     if not os.path.exists(percorso):
         return [], []
     testo = _leggi_testo(percorso)
@@ -237,6 +253,13 @@ def leggi_venduti(percorso: str) -> Tuple[List[Venduto], List[str]]:
             avvisi.append("venduti.csv riga {}: unità '{}' non riconosciuta, la ricavo dalla descrizione".format(
                 n, cella("unita")))
             unita = ""
-        out.append(Venduto(cella("data"), cod, descr, prezzo, sped, stato, _mercato(cella("mercato")),
-                           cella("note"), unita))
+        esito = _esito(cella("esito"))
+        if esito == "?":
+            avvisi.append("venduti.csv riga {}: esito '{}' non riconosciuto (venduto, invenduto o annuncio), "
+                          "saltata".format(n, cella("esito")))
+            continue
+        mercato = _mercato(cella("mercato"))
+        if mercato == "KA":
+            esito = "annuncio"  # su Kleinanzeigen non si vede il prezzo finale: è sempre un prezzo chiesto
+        out.append(Venduto(cella("data"), cod, descr, prezzo, sped, stato, mercato, cella("note"), unita, esito))
     return out, avvisi

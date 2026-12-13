@@ -93,8 +93,9 @@ Apri `codici_esempio.csv` con Excel e salvalo con il nome **`codici.csv`**
   **coppia** per abitudine, a meno che tu scriva un lato (destro/sinistro), una sola sigla (64/32/2030) o il
   codice BMW, che indicano un pezzo singolo. Due codici o due sigle diverse, entrambi i lati (dx+sx,
   links+rechts, L/R), "Paar", "Satz" o "coppia" fanno di nuovo una coppia. **Le coppie non si dividono per 2**: una coppia si confronta solo con annunci di coppie.
-- **revisione** (facoltativa): quanto ti costa revisionare quella riga, in euro per unità (ricambi + lavoro),
-  oppure `no` per non calcolare lo scenario revisione. Vuota = valori di `config.ini`. Ogni lotto è un caso
+- **revisione** (facoltativa): se scrivi un importo (euro per unità, ricambi + lavoro) il report calcola anche
+  "lo revisiono e lo vendo revisionato". Vuota = niente scenario revisione: finché i pezzi non sono in
+  officina non si sa cosa c'è da fare (in `config.ini`, `[revisione] attiva = si` lo calcola per tutti). Ogni lotto è un caso
   a parte: se il tuo lavoro in quel periodo non lo venderesti ai clienti, scrivi solo i ricambi.
 - Colonna facoltativa **classe** per l'ingombro: `P` piccolo, `M` medio, `G` grande, `X` ingombrante.
   Di solito non serve: il programma la deduce dal tipo di pezzo.
@@ -145,33 +146,36 @@ Colori: **giallo** = cercato per descrizione (meno preciso); **grigio** = convie
 (email, WhatsApp, Telegram) o mettilo in OneDrive/Google Drive e aprilo: si adatta allo schermo.
 Puoi anche lanciare l'analisi dal PC prima di andare a vedere un lotto e portarti il report sul telefono.
 
-### d) Insegna al programma i prezzi veri (5 minuti che valgono molto)
+### d) Insegna al programma il mercato vero (5 minuti che valgono molto)
 
-eBay non permette di scaricare i prezzi di **vendita** (vedi ANALISI.md). Quando apri il link
-"Venduti eBay.de" e vedi a quanto sono andati davvero alcuni pezzi, scrivili in **`venduti.csv`**:
+eBay non permette di scaricare i prezzi di **vendita** né le inserzioni finite **invendute** (vedi ANALISI.md).
+Il report però ha i link già pronti: **"Venduti eBay.de/.it"** (solo venduti) e **"Conclusi eBay.de/.it"**
+(venduti + invenduti degli ultimi mesi). Guardali e scrivi in **`venduti.csv`** quello che vedi:
 
 ```
-data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita
-2026-11-20;11 12 1 335 060;;155;9,90;funzionante;DE;venduti eBay;pezzo
-2026-12-02;;testata sinistra R90S;190;12;revisionato;IT;mia vendita;
-2026-12-13;;coppia carburatori Bing 64/32;566;;;;venduti eBay 90 gg;coppia
+data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita;esito
+2026-12-13;;coppia carburatori Bing 64/32 R65;743;;revisionato;;eBay;coppia;venduto
+2026-12-13;;coppia carburatori Bing 64/32;390;;;DE;finita senza offerte;coppia;invenduto
+2026-12-13;;coppia carburatori Bing 64/32/9 64/32/10 R75/5;249;;;KA;Kleinanzeigen, VB;coppia;
 ```
 
-- **condizione**: lo stato del pezzo venduto, se lo sai. Se la lasci vuota ("stato non indicato") e di quel
-  pezzo hai almeno 5 venduti, il programma usa il **25° percentile** per il da revisionare, la **mediana**
-  per il funzionante e il **75° percentile** per il revisionato (si cambia in `config.ini`, sezione `[stati]`).
-- **mercato**: `DE` o `IT`; vuoto = vale per tutti e due.
-- **unita**: `pezzo`, `coppia` o `set`; vuota = dalla descrizione o dal tipo di pezzo.
-- **descrizione**: per i pezzi senza codice basta il tipo di pezzo (es. "carburatori"): vale per tutti i
-  carburatori della stessa unità, purché modello e sigle, se li scrivi, siano compatibili
-  (un venduto "Bing 64/32" vale per un lotto "64/32/2030", non per un "64/26").
+- **esito**: `venduto` (o vuoto), `invenduto` (inserzione finita senza vendita: metti l'ultimo prezzo chiesto),
+  `annuncio` (ancora in vendita).
+- Con almeno 5 inserzioni concluse (vendute + invendute) il programma usa la **percentuale reale di venduto**
+  come probabilità di vendita, al posto della stima fissa (85% × fiducia). Il report mostra anche il prezzo
+  mediano degli invenduti: se la tua stima è sopra, rischi di non vendere.
+- **mercato**: `DE`, `IT`, vuoto = entrambi; **`KA` = Kleinanzeigen**. Gli annunci Kleinanzeigen non si usano
+  per il prezzo di vendita: servono per sapere **a quanto si compra in Germania**. Il report li confronta
+  con il tuo massimo ("in Germania si trova anche sotto il tuo massimo" / "non lo compri a questo prezzo").
+- **condizione**: lo stato, se lo sai (`revisionato`, `funzionante`, `da_revisionare`, `nuovo`). Se la lasci
+  vuota e i venduti sono almeno 5: da revisionare = 25° percentile, funzionante = mediana, revisionato =
+  75° percentile.
+- **descrizione**: tipo di pezzo, modello e sigle: un venduto "Bing 64/32" vale per "64/32/2030",
+  un "64/26" no; un venduto per R65 non vale per una R75/5.
+- Contano gli ultimi **120 giorni** (`giorni_venduti` in `config.ini`).
 
-Da quel momento quel pezzo viene valutato sui venduti veri. Scrivi anche le **tue** vendite.
-Con `--offline` puoi valutare un lotto **solo** con i venduti registrati, senza internet e senza chiavi.
-
-Inoltre, ogni volta che rilanci il programma, lo storico confronta gli annunci con l'ultima volta:
-quelli spariti sono quasi sempre venduti e diventano un secondo riferimento di prezzo.
-Conviene rilanciare ogni tanto i pezzi che hai in magazzino.
+Con `--offline` puoi valutare un lotto **solo** con questi dati, senza internet e senza chiavi.
+Il programma **non legge Kleinanzeigen da solo**: le sue condizioni d'uso vietano la lettura automatica.
 
 ### e) Pezzo non riconosciuto?
 

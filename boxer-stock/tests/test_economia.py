@@ -210,6 +210,12 @@ BING = "coppia Bing 64/32/2030 + 64/32/2040 R65, da revisionare, completa, pisto
 VENDUTI_BING = [743, 728, 566, 491, 426, 417, 328, 289, 185]
 
 
+def cfg_rev():
+    c = cfg()
+    c.imposta("revisione", "attiva", "si")
+    return c
+
+
 class TestRevisione(unittest.TestCase):
     def _ris(self, descr, generici=(), **attivi):
         r = Riga(1, "", descr, 1, "")
@@ -219,7 +225,7 @@ class TestRevisione(unittest.TestCase):
         return ris
 
     def test_costo_revisione_coppia(self):
-        c = cfg()
+        c = cfg_rev()
         self.assertEqual(c.costo_revisione("carburatore"), (25, 1.5, 25 + 1.5 * 35))
         self.assertIsNone(c.costo_revisione("frecce"))
         v = valuta(self._ris(BING, generici=VENDUTI_BING), c)
@@ -229,7 +235,7 @@ class TestRevisione(unittest.TestCase):
         self.assertAlmostEqual(v.revisione.costo_revisione_unit, 2 * (25 + 1.5 * 35))
 
     def test_conviene_revisionare(self):
-        c = cfg()
+        c = cfg_rev()
         c.imposta("revisione", "tariffa_oraria", 10)
         ris = self._ris("pinza freno R90S da revisionare", usati=[40] * 8, stato="da_revisionare",
                         revisionato=[200] * 8)
@@ -240,16 +246,25 @@ class TestRevisione(unittest.TestCase):
         self.assertTrue(any("conviene revisionarlo" in n for n in v.note))
 
     def test_non_revisionabile_e_nuovo(self):
-        c = cfg()
+        c = cfg_rev()
         v = valuta(self._ris("frecce R65 da revisionare", usati=[30] * 8, stato="da_revisionare"), c)
         self.assertIsNone(v.revisione)
         v = valuta(self._ris("carburatore R100 nuovo NOS", nuovi=[300] * 8), c)
         self.assertEqual(v.stato, "nuovo")
         self.assertIsNone(v.revisione)
 
+    def test_revisione_spenta_per_default(self):
+        """Finché i pezzi non sono in officina non si sa cosa c'è da fare: niente scenario se non lo chiedi."""
+        c = cfg()
+        v = valuta(self._ris(BING, generici=VENDUTI_BING), c)
+        self.assertIsNone(v.revisione)
+        ris = self._ris(BING, generici=VENDUTI_BING)
+        ris.riga.revisione = 155.0  # chiesto per questa riga
+        self.assertIsNotNone(valuta(ris, c).revisione)
+
     def test_taratura_bing(self):
         """Il caso reale: 9 coppie Bing 64/32 vendute, lotto da revisionare a 249 €."""
-        c = cfg()
+        c = cfg_rev()
         ris = self._ris(BING, generici=VENDUTI_BING)
         ris.riga.revisione = 265.0  # costo usato nella prima prova
         v = valuta(ris, c)
@@ -270,7 +285,7 @@ class TestRevisione(unittest.TestCase):
 
     def test_taratura_bing_con_revisionati(self):
         """743 e 728 € segnati come revisionati: il lotto R65 conviene revisionarlo."""
-        c = cfg()
+        c = cfg_rev()
         ris = self._ris(BING, generici=[566, 491, 426, 417, 328, 289, 185])
         for dm in ris.mercati.values():
             dm.venduti["revisionato"] = [743, 728]
@@ -285,7 +300,7 @@ class TestRevisione(unittest.TestCase):
 
     def test_revisione_scritta_nella_riga(self):
         """Ogni lotto è un caso a parte: il costo nella riga vince su config.ini; 'no' la esclude."""
-        c = cfg()
+        c = cfg_rev()
         ris = self._ris(BING, generici=[566, 491, 426, 417, 328, 289, 185])
         for dm in ris.mercati.values():
             dm.venduti["revisionato"] = [743, 728]
@@ -298,6 +313,45 @@ class TestRevisione(unittest.TestCase):
         self.assertIsNone(v.revisione)
         self.assertEqual(v.scelto, "cosi")
         self.assertAlmostEqual(riepiloga([ris], c).massimo, 127, delta=2)
+
+
+class TestVendutoInvenduto(unittest.TestCase):
+    def _ris(self, venduti, invenduti, ka=()):
+        r = Riga(1, "", "coppia carburatori Bing 64/32 R75/5", 1, "")
+        ris = RisultatoRiga(r, crea_ricerca("", r.descrizione, Dizionario()))
+        for m in ("EBAY_DE", "EBAY_IT"):
+            dm = _dm(m, venduti=venduti)
+            dm.invenduti = {st: [] for st in STATI}
+            dm.invenduti["funzionante"] = list(invenduti)
+            ris.mercati[m] = dm
+        ris.kleinanzeigen = {"funzionante": list(ka)}
+        return ris
+
+    def test_percentuale_reale_di_venduto(self):
+        c = cfg()
+        v = valuta(self._ris([400] * 3, [500] * 7), c)  # 3 venduti su 10 conclusi
+        self.assertAlmostEqual(v.probabilita[0], 0.3)
+        self.assertTrue(any("30%" in n and "3 su 10" in n for n in v.note))
+        self.assertTrue(any("invenduti: 7" in n for n in v.note))
+        v2 = valuta(self._ris([400] * 9, [500] * 1), c)  # 90% venduto
+        self.assertAlmostEqual(v2.probabilita[0], 0.9)
+
+    def test_pochi_conclusi_o_senza_invenduti(self):
+        c = cfg()
+        v = valuta(self._ris([400] * 3, [500]), c)  # 4 conclusi < 5: stima
+        self.assertAlmostEqual(v.probabilita[0], 0.85)
+        v = valuta(self._ris([400] * 6, []), c)
+        self.assertTrue(any("INVENDUTI" in n for n in v.note))
+
+    def test_kleinanzeigen(self):
+        c = cfg()
+        v = valuta(self._ris([700] * 6, [], ka=[250, 260, 300]), c)
+        nota = [n for n in v.note if n.startswith("Kleinanzeigen")]
+        self.assertEqual(len(nota), 1)
+        self.assertIn("mediano 260", nota[0])
+        self.assertIn("in Germania si trova anche sotto il tuo massimo", nota[0])
+        v = valuta(self._ris([400] * 6, [], ka=[390, 400]), c)
+        self.assertIn("non lo compri", [n for n in v.note if n.startswith("Kleinanzeigen")][0])
 
 
 class TestConfig(unittest.TestCase):

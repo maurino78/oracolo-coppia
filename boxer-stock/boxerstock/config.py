@@ -18,6 +18,8 @@ PREDEFINITI: Dict[str, Dict[str, str]] = {
         "fattore_prezzo_venduto": "0.85",
         "fattore_prezzo_spariti": "0.95",
         "quota_vendita": "0.85",
+        "min_conclusi": "5",
+        "quota_vendita_massima": "0.95",
         "pezzi_pieno_valore": "2",
         "riduzione_pezzi_oltre": "0.6",
         "roi_obiettivo_pct": "30",
@@ -50,7 +52,7 @@ PREDEFINITI: Dict[str, Dict[str, str]] = {
         "tentativi": "4",
         "pausa_tra_chiamate": "0.3",
     },
-    "storico": {"giorni_spariti": "120", "giorni_venduti": "365"},
+    "storico": {"giorni_spariti": "120", "giorni_venduti": "120"},
     # valore di ogni stato rispetto al "funzionante", usato solo quando per quello stato
     # mancano dati e si deve stimarlo dagli altri stati
     "stati": {
@@ -59,7 +61,7 @@ PREDEFINITI: Dict[str, Dict[str, str]] = {
         # vale il quantile basso, il funzionante la mediana, il revisionato il quantile alto
         "quantile_da_revisionare": "25", "quantile_revisionato": "75", "min_venduti_quantili": "5",
     },
-    "revisione": {"tariffa_oraria": "35"},
+    "revisione": {"attiva": "no", "tariffa_oraria": "35"},
 }
 
 # costo della revisione per UN pezzo: "ricambi_euro ore" (per una coppia si raddoppia)
@@ -78,7 +80,7 @@ REVISIONE_PREDEFINITA: Dict[str, str] = {
 }
 
 TESTUALI = {("api", "ambiente"), ("api", "cap_de"), ("api", "cap_it"), ("vendita", "profilo"),
-             ("vendita", "regime_iva"), ("vendita", "condizione_predefinita")}
+             ("vendita", "regime_iva"), ("vendita", "condizione_predefinita"), ("revisione", "attiva")}
 PROFILI = ("professionale", "privato")
 REGIMI = ("margine", "ordinario", "forfettario", "nessuno")
 CONDIZIONI = ("nuovo", "revisionato", "funzionante", "da_revisionare")
