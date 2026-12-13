@@ -273,17 +273,17 @@ A ogni orario che scegli, il programma:
 6. ti manda la mail.
 
 ### La mail
-- **Affari**: costano (arrivati in officina) meno del tuo massimo;
-- **Sotto il mercato**: sotto l'80% del valore ma sopra il massimo, da trattare;
-- **Lotti, Konvolut, Nachlass**: da guardare a mano;
-- **Aste in chiusura** nelle prossime 48 ore (anche quelle trovate nei giorni prima);
-- **Altri annunci nuovi**;
-- **Cosa si vende**: gli annunci dei pezzi riconosciuti vengono ricontrollati alla fine dell'asta (o una
-  volta a settimana) e il programma segna venduto, invenduto o sparito. I venduti e gli invenduti di
-  eBay.de/.at e .it entrano da soli nello storico, come le righe che scrivi in `venduti.csv`: più passa
-  il tempo, più le valutazioni si basano sul mercato vero;
-- in fondo, le ricerche pronte per **Kleinanzeigen, Subito, willhaben, leboncoin, Marktplaats** (siti
-  senza API pubblica: si aprono a mano, il programma non li legge).
+Corta, una riga per annuncio con il costo **arrivato in officina** (spedizione e dogana comprese) e, se il
+pezzo è riconosciuto, il tuo **massimo**:
+- **Da comprare**: costano meno del tuo massimo;
+- **Da trattare**: sotto il valore di mercato ma sopra il massimo;
+- **Lotti** (Konvolut, Nachlass, stock...);
+- **Aste che chiudono** nelle prossime 48 ore (quelle trovate nei giorni prima);
+- **Altri nuovi** (i primi 15, si cambia con `righe_altri`).
+
+In fondo una riga con quanti annunci seguiti si sono venduti, invenduti o spariti (il programma li
+ricontrolla e li registra da solo nello storico, così le valutazioni migliorano col tempo) e i link per
+cercare a mano su Kleinanzeigen, Subito, willhaben, leboncoin e Marktplaats.
 
 Se nel giro non c'è niente di nuovo la mail non parte (si cambia con `invia_se_vuota`). Il report della
 mail resta comunque in `report\sorveglianza_AAAAMMGG_HHMM.html`.

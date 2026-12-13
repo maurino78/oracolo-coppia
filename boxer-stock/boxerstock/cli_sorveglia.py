@@ -146,7 +146,7 @@ def _consegna(args, cs, imp, rap: Rapporto, base: str, demo: bool) -> int:
         print("\nNiente di nuovo: mail non inviata (sorveglia.ini [mail] invia_se_vuota = no). Report: " + p_html)
         return esito
     try:
-        invia(imp, componi(imp, oggetto_mail(cs, rap), testo_mail(rap), pagina))
+        invia(imp, componi(imp, oggetto_mail(cs, rap), testo_mail(rap, cs), pagina))
         print("\nMail spedita a {}. Report: {}".format(", ".join(imp.destinatari), p_html))
     except ErroreMail as ex:
         log.error("sorveglianza: mail non spedita: %s", ex)

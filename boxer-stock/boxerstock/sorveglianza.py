@@ -31,7 +31,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 
-from . import VERSIONE
 from .analisi import analizza_riga
 from .economia import valuta
 from .ebay import ErroreChiavi, ErroreEbay, ErroreLimite, ErroreRete
@@ -86,7 +85,7 @@ PREDEFINITI = {
     "orari": {"orari": "07:00", "giorni": "tutti", "giorni_primo_giro": "3"},
     "siti": {k: "si" for k in SITI},
     "filtri": {"prezzo_minimo": "15", "prezzo_massimo": "6000", "escludi_paesi": "US, CA, AU, CN, HK, JP, TW, TH",
-               "aste": "si", "pagine_massime": "3", "righe_altri": "80", "controlli_massimi": "250",
+               "aste": "si", "pagine_massime": "3", "righe_altri": "15", "controlli_massimi": "250",
                "ore_aste": "48"},
     "spedizione": {"cap": "53036", "P": "15", "M": "22", "G": "35", "X": "80"},
     "dogana": {"iva_pct": "22", "dazio_pct": "0", "spese_fisse": "15"},
@@ -791,18 +790,16 @@ def _controlla(client, arch: Archivio, cs: ConfigSorveglia, adesso: datetime, ra
 
 # ---------------------------------------------------------------- mail: testo e HTML
 
-def link_manuali() -> List[Tuple[str, List[Tuple[str, str]]]]:
+def link_manuali() -> List[Tuple[str, str]]:
     """Ricerche da aprire a mano sui siti di annunci che non hanno un'API pubblica."""
-    parole = ["bmw r100", "bmw r80", "bmw r75", "bmw r65", "bmw r90", "bmw zweiventiler", "bmw boxer konvolut"]
-    q = urllib.parse.quote_plus
-    siti = [
-        ("Kleinanzeigen.de", lambda p: "https://www.kleinanzeigen.de/s-{}/k0".format(p.replace(" ", "-"))),
-        ("Subito.it", lambda p: "https://www.subito.it/annunci-italia/vendita/usato/?q={}".format(q(p))),
-        ("willhaben.at", lambda p: "https://www.willhaben.at/iad/kaufen-und-verkaufen/marktplatz?keyword={}".format(q(p))),
-        ("leboncoin.fr", lambda p: "https://www.leboncoin.fr/recherche?text={}".format(q(p))),
-        ("marktplaats.nl", lambda p: "https://www.marktplaats.nl/q/{}/".format(q(p))),
+    q = urllib.parse.quote_plus("bmw zweiventiler")
+    return [
+        ("Kleinanzeigen", "https://www.kleinanzeigen.de/s-bmw-zweiventiler/k0"),
+        ("Subito", "https://www.subito.it/annunci-italia/vendita/usato/?q=" + urllib.parse.quote_plus("bmw boxer")),
+        ("willhaben", "https://www.willhaben.at/iad/kaufen-und-verkaufen/marktplatz?keyword=" + q),
+        ("leboncoin", "https://www.leboncoin.fr/recherche?text=" + urllib.parse.quote_plus("bmw r100")),
+        ("Marktplaats", "https://www.marktplaats.nl/q/" + urllib.parse.quote_plus("bmw r100") + "/"),
     ]
-    return [(nome, [(p, f(p)) for p in parole]) for nome, f in siti]
 
 
 _GIORNI = ("lun", "mar", "mer", "gio", "ven", "sab", "dom")
@@ -815,192 +812,114 @@ def _quando(dt: Optional[datetime], adesso: datetime) -> str:
     if ore < 0:
         return "finita"
     if ore < 1:
-        return "tra {} min".format(max(1, int(ore * 60)))
+        return "chiude tra {} min".format(max(1, int(ore * 60)))
     if ore < 48:
-        return "tra {:.0f} ore ({} {})".format(ore, _GIORNI[dt.weekday()], dt.strftime("%H:%M"))
-    return dt.strftime("%d/%m %H:%M")
-
-
-def _costi(t: Trovato) -> str:
-    parti = [euro(t.prezzo, 2 if t.prezzo < 100 else 0)]
-    if t.spedizione is not None:
-        parti.append("+ sped. {}".format(euro(t.spedizione, 2)))
-    else:
-        parti.append("+ sped.? (stima {})".format(euro(t.sped_stimata)))
-    if t.dogana:
-        parti.append("+ dogana {}".format(euro(t.dogana)))
-    if t.valuta and t.valuta != "EUR":
-        parti.append("[{}]".format(t.valuta))
-    return " ".join(parti)
+        return "chiude {} {}".format(_GIORNI[dt.weekday()], dt.strftime("%H:%M"))
+    return "chiude il " + dt.strftime("%d/%m")
 
 
 def oggetto_mail(cs: ConfigSorveglia, rap: Rapporto) -> str:
     base = cs.s("mail", "oggetto") or "Boxer Stock"
     if rap.bloccato and not rap.nuovi:
         return "{}: PROBLEMA sorveglianza {}".format(base, rap.inizio.strftime("%d/%m"))
-    pezzi = []
-    if rap.affari:
-        pezzi.append("{} affari".format(len(rap.affari)))
-    if rap.lotti:
-        pezzi.append("{} lotti".format(len(rap.lotti)))
-    if rap.aste:
-        pezzi.append("{} aste in chiusura".format(len(rap.aste)))
-    pezzi.append("{} nuovi".format(len(rap.nuovi)))
-    return "{}: {} ({})".format(base, ", ".join(pezzi), rap.inizio.strftime("%d/%m %H:%M"))
+    importanti = len(rap.affari) + len(rap.sotto_mercato) + len(rap.lotti)
+    if importanti:
+        return "{}: {} da guardare, {} nuovi".format(base, importanti, len(rap.nuovi))
+    return "{}: {} nuovi".format(base, len(rap.nuovi))
 
 
-def testo_mail(rap: Rapporto) -> str:
+def _dettagli(t: Trovato, adesso: datetime) -> str:
+    """'112 € arrivato · max 127 € · eBay.de · asta, chiude lun 07:00'"""
+    p = ["{} arrivato{}".format(euro(t.totale), " con dogana" if t.dogana else "")]
+    if t.massimo:
+        p.append("max {}".format(euro(t.massimo)))
+    p.append(SITI[t.sito].nome)
+    if t.asta:
+        p.append("asta, " + _quando(t.fine, adesso))
+    if t.spedizione is None:
+        p.append("spedizione da chiedere")
+    return " · ".join(p)
+
+
+def _sezioni(rap: Rapporto, cs: ConfigSorveglia):
+    """(titolo, [(titolo annuncio, url, dettagli)]) nell'ordine della mail."""
     a = rap.inizio
-    out = ["BOXER STOCK - sorveglianza eBay europea del {}".format(a.strftime("%d/%m/%Y %H:%M")),
-           "Annunci messi dal {} su {} siti.".format(rap.dal.strftime("%d/%m %H:%M"), len(rap.siti)), ""]
+    out = []
+    for titolo, lista in (("Da comprare", rap.affari), ("Da trattare", rap.sotto_mercato), ("Lotti", rap.lotti)):
+        if lista:
+            out.append((titolo, [(t.titolo, t.url, _dettagli(t, a)) for t in lista]))
+    gia = {t.item_id for t in rap.nuovi}
+    aste = [r for r in rap.aste if r["item_id"] not in gia]  # le aste nuove sono già nelle altre sezioni
+    if aste:
+        righe = []
+        for r in aste:
+            d = [euro(r["prezzo"]), "{} offerte".format(r["offerte"] or 0), _quando(_p(r["fine"]), a)]
+            if r["massimo"]:
+                d.insert(1, "max {}".format(euro(r["massimo"])))
+            righe.append((r["titolo"] or "", r["url"] or "", " · ".join(d)))
+        out.append(("Aste che chiudono", righe))
+    altri = rap.altri
+    if altri:
+        n = max(1, cs.i("filtri", "righe_altri"))
+        righe = [(t.titolo, t.url, _dettagli(t, a)) for t in altri[:n]]
+        titolo = "Altri nuovi" + (" (i primi {} di {})".format(n, len(altri)) if len(altri) > n else "")
+        out.append((titolo, righe))
+    return out
+
+
+def _riepilogo(rap: Rapporto) -> str:
+    return "{} annunci nuovi su {} siti eBay".format(len(rap.nuovi), len(rap.siti))
+
+
+def _conclusi(rap: Rapporto) -> str:
+    if not rap.conclusi:
+        return ""
+    n = {"venduto": 0, "invenduto": 0, "sparito": 0}
+    for r in rap.conclusi:
+        n[r["stato"]] = n.get(r["stato"], 0) + 1
+    return "Dall'ultimo giro: venduti {}, invenduti {}, spariti {} (registrati nello storico).".format(
+        n["venduto"], n["invenduto"], n["sparito"])
+
+
+def testo_mail(rap: Rapporto, cs: Optional[ConfigSorveglia] = None) -> str:
+    cs = cs or ConfigSorveglia(None)
+    out = ["Boxer Stock - {}".format(rap.inizio.strftime("%d/%m/%Y %H:%M")), _riepilogo(rap), ""]
     if rap.bloccato:
-        out += ["!! PROBLEMA: {}".format(rap.bloccato), ""]
-
-    def blocco(titolo: str, lista: List[Trovato], limite: int = 1000):
-        if not lista:
-            return
-        out.append("== {} ({}) ==".format(titolo, len(lista)))
-        for t in lista[:limite]:
-            riga = "- [{}] {} | {} = {}".format(SITI[t.sito].nome, t.titolo, _costi(t), euro(t.totale))
-            if t.massimo:
-                riga += " | massimo {} (valore {}, fiducia {})".format(euro(t.massimo), euro(t.valore), t.fiducia)
-            if t.asta:
-                riga += " | asta, {} offerte, {}".format(t.offerte, _quando(t.fine, a))
-            out.append(riga)
-            out.append("  " + t.url)
+        out += ["PROBLEMA: " + rap.bloccato, ""]
+    for titolo, righe in _sezioni(rap, cs):
+        out.append(titolo.upper())
+        for tit, url, det in righe:
+            out += ["- " + tit, "  " + det, "  " + url]
         out.append("")
-
-    blocco("AFFARI: sotto il tuo massimo", rap.affari)
-    blocco("Sotto il mercato (da trattare)", rap.sotto_mercato)
-    blocco("Lotti, Konvolut, Nachlass", rap.lotti)
-    if rap.aste:
-        out.append("== Aste che finiscono entro poco ({}) ==".format(len(rap.aste)))
-        for r in rap.aste:
-            out.append("- [{}] {} | {} | {} offerte | {}".format(
-                SITI.get(r["sito"], SITI["DE"]).nome, r["titolo"], euro(r["prezzo"]), r["offerte"] or 0,
-                _quando(_p(r["fine"]), a)))
-            out.append("  " + (r["url"] or ""))
-        out.append("")
-    blocco("Altri annunci nuovi", rap.altri, 80)
-    if rap.conclusi:
-        out.append("== Conclusi dall'ultimo giro ({}) ==".format(len(rap.conclusi)))
-        for r in rap.conclusi:
-            out.append("- {} {} | {}".format(r["stato"].upper(), euro(r["prezzo_finale"]) if r["prezzo_finale"] else "",
-                                             r["titolo"]))
-        out.append("")
-    out.append("Chiamate API: {}, annunci letti: {}, nuovi boxer 2V: {}, già visti: {}, doppioni tra siti: {}".format(
-        rap.chiamate, rap.letti, len(rap.nuovi), rap.gia_visti, rap.doppioni))
-    for x in rap.errori[:20]:
-        out.append("errore: " + x)
+    if _conclusi(rap):
+        out += [_conclusi(rap), ""]
+    out.append("A mano: " + " | ".join("{} {}".format(n, u) for n, u in link_manuali()))
     return "\n".join(out)
 
 
-_STILE_TAB = 'style="border-collapse:collapse;width:100%;font-size:14px"'
-_TD = 'style="border-top:1px solid #e4e7eb;padding:6px 4px;vertical-align:top"'
-
-
-def _tabella_trovati(lista: List[Trovato], adesso: datetime, limite: int = 1000) -> str:
-    righe = []
-    for t in lista[:limite]:
-        val = ""
-        if t.massimo:
-            colore = "#1b7f3b" if t.totale <= t.massimo else "#5f6b7a"
-            val = '<b style="color:{}">max {}</b><br><small>vale {} · fiducia {}</small>'.format(
-                colore, euro(t.massimo), euro(t.valore), e(t.fiducia))
-        elif t.voce:
-            val = "<small>{}: nessun venduto registrato</small>".format(e(t.voce))
-        extra = []
-        if t.asta:
-            extra.append("asta · {} offerte · {}".format(t.offerte, e(_quando(t.fine, adesso))))
-        if "BEST_OFFER" in t.opzioni:
-            extra.append("proposta d'acquisto")
-        if t.spedizione is None:
-            extra.append("spedizione da chiedere")
-        if t.dogana:
-            extra.append("fuori UE: dogana stimata")
-        righe.append(
-            "<tr><td {td}><a href=\"{url}\">{tit}</a><br><small>{sito} · {paese}{extra}<br>{costi}</small></td>"
-            "<td {td} align=\"right\" nowrap><b>{tot}</b></td><td {td} width=\"30%\">{val}</td></tr>".format(
-                td=_TD, url=e(t.url), tit=e(t.titolo), sito=e(SITI[t.sito].nome), paese=e(t.paese or "?"),
-                extra=(" · " + " · ".join(extra)) if extra else "", tot=euro(t.totale), costi=e(_costi(t)), val=val))
-    if len(lista) > limite:
-        righe.append("<tr><td {} colspan=3><small>... e altri {}</small></td></tr>".format(_TD, len(lista) - limite))
-    return "<table {}>{}</table>".format(_STILE_TAB, "".join(righe))
-
-
 def html_mail(rap: Rapporto, cs: ConfigSorveglia) -> str:
-    a = rap.inizio
     h = ['<!DOCTYPE html><html lang="it"><head><meta charset="utf-8">'
-         '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Boxer Stock sorveglianza</title>'
-         '</head><body style="font-family:Segoe UI,Arial,sans-serif;color:#1f2933;max-width:900px;margin:auto;padding:8px">']
-    h.append("<h2 style=\"margin:4px 0\">Boxer Stock · sorveglianza eBay europea{}</h2>".format(
-        " (DEMO: dati inventati)" if rap.demo else ""))
-    h.append("<p style=\"color:#5f6b7a;margin:0 0 10px\">{} · annunci messi dal {} · siti: {}</p>".format(
-        a.strftime("%d/%m/%Y %H:%M"), rap.dal.strftime("%d/%m %H:%M"), e(", ".join(s.nome for s in rap.siti))))
+         '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Boxer Stock</title></head>'
+         '<body style="font-family:Arial,sans-serif;font-size:15px;color:#222;max-width:640px;margin:auto;padding:10px">']
+    h.append('<p style="margin:0 0 16px"><b>Boxer Stock</b> · {}{}<br><span style="color:#777">{}</span></p>'.format(
+        rap.inizio.strftime("%d/%m %H:%M"), " · DEMO" if rap.demo else "", e(_riepilogo(rap))))
     if rap.bloccato:
-        h.append('<p style="background:#fdecea;color:#b3261e;padding:8px"><b>Problema:</b> {}</p>'.format(e(rap.bloccato)))
-
-    def sez(titolo: str, spiega: str, lista: List[Trovato], limite: int = 1000):
-        if not lista:
-            return
-        h.append("<h3 style=\"margin:18px 0 4px\">{} ({})</h3><p style=\"margin:0 0 4px;color:#5f6b7a\">"
-                 "<small>{}</small></p>".format(e(titolo), len(lista), e(spiega)))
-        h.append(_tabella_trovati(lista, a, limite))
-
-    sez("Affari: sotto il tuo massimo", "Costo arrivato in officina (prezzo + spedizione + dogana) sotto il massimo "
-        "da pagare calcolato con i venduti registrati e il tuo rendimento minimo.", rap.affari)
-    sez("Sotto il mercato", "Costano meno dell'80% del valore stimato ma più del tuo massimo: da trattare.",
-        rap.sotto_mercato)
-    sez("Lotti, Konvolut, Nachlass", "Da guardare a mano: il valore va fatto pezzo per pezzo con codici.csv.",
-        rap.lotti)
-    if rap.aste:
-        h.append("<h3 style=\"margin:18px 0 4px\">Aste in chiusura ({})</h3>".format(len(rap.aste)))
-        righe = []
-        for r in rap.aste:
-            mx = ""
-            if r["massimo"]:
-                mx = "max {}".format(euro(r["massimo"]))
-            righe.append("<tr><td {td}><a href=\"{u}\">{t}</a><br><small>{s} · {o} offerte · {q}</small></td>"
-                         "<td {td} align=right nowrap><b>{p}</b></td><td {td} width=\"30%\">{m}</td></tr>".format(
-                             td=_TD, u=e(r["url"] or ""), t=e(r["titolo"] or ""),
-                             s=e(SITI.get(r["sito"], SITI["DE"]).nome), o=r["offerte"] or 0, p=euro(r["prezzo"]),
-                             q=e(_quando(_p(r["fine"]), a)), m=mx))
-        h.append("<table {}>{}</table>".format(_STILE_TAB, "".join(righe)))
-    sez("Altri annunci nuovi", "Boxer 2 valvole messi in vendita dall'ultimo giro.", rap.altri,
-        max(1, cs.i("filtri", "righe_altri")))
-    if rap.conclusi or rap.statistiche:
-        h.append("<h3 style=\"margin:18px 0 4px\">Cosa si vende</h3><p style=\"margin:0;color:#5f6b7a\"><small>"
-                 "Annunci seguiti dalla sorveglianza: venduto = asta con offerte o inserzione esaurita; invenduto = "
-                 "finita senza vendita o rinnovata; sparito = tolto prima della fine (di solito venduto).</small></p>")
-        if rap.conclusi:
-            righe = ["<tr><td {td}><b>{s}</b></td><td {td}><a href=\"{u}\">{t}</a></td><td {td} align=right>{p}</td></tr>".format(
-                td=_TD, s=e(r["stato"]), u=e(r["url"] or ""), t=e(r["titolo"] or ""),
-                p=euro(r["prezzo_finale"]) if r["prezzo_finale"] else "") for r in rap.conclusi]
-            h.append("<table {}>{}</table>".format(_STILE_TAB, "".join(righe)))
-        if rap.statistiche:
-            righe = ["<tr><td {td}>{v}</td><td {td} align=right>{a}</td><td {td} align=right>{b}</td>"
-                     "<td {td} align=right>{c}</td><td {td} align=right>{q}</td><td {td} align=right>{m}</td></tr>".format(
-                         td=_TD, v=e(v or ""), a=int(ven or 0), b=int(inv or 0), c=int(sp or 0),
-                         q="{:.0f}%".format(100 * ((ven or 0) + (sp or 0)) / max(1, (ven or 0) + (inv or 0) + (sp or 0))),
-                         m=euro(med) if med else "–")
-                     for v, ven, inv, sp, med in rap.statistiche[:40]]
-            h.append("<table {}><tr><th align=left>pezzo</th><th>venduti</th><th>invenduti</th><th>spariti</th>"
-                     "<th>% via</th><th>prezzo medio</th></tr>{}</table>".format(_STILE_TAB, "".join(righe)))
-    h.append("<h3 style=\"margin:18px 0 4px\">Da guardare a mano</h3><p style=\"margin:0;color:#5f6b7a\"><small>"
-             "Siti di annunci senza API pubblica: il programma non li legge, qui ci sono le ricerche pronte.</small></p>")
-    for nome, links in link_manuali():
-        h.append("<p style=\"margin:4px 0\"><b>{}</b>: {}</p>".format(
-            e(nome), " · ".join('<a href="{}">{}</a>'.format(e(u), e(p)) for p, u in links)))
-    scart = ", ".join("{} {}".format(n, e(m)) for m, n in sorted(rap.scartati.items(), key=lambda x: -x[1]))
-    h.append("<p style=\"color:#5f6b7a;font-size:12px;margin-top:18px\">Ricerche {} · chiamate API {} · annunci letti {} "
-             "· nuovi boxer 2V {} · già visti {} · doppioni tra siti {} · ricontrollati {} · registrati nello storico {}"
-             "<br>Scartati: {}</p>".format(rap.ricerche, rap.chiamate, rap.letti, len(rap.nuovi), rap.gia_visti,
-                                          rap.doppioni, rap.controllati, rap.registrati, scart or "nessuno"))
-    for x in rap.errori[:30]:
-        h.append("<p style=\"color:#b26a00;font-size:12px;margin:0\">errore: {}</p>".format(e(x)))
-    for x in rap.avvisi:
-        h.append("<p style=\"color:#b26a00;font-size:12px;margin:0\">avviso: {}</p>".format(e(x)))
-    h.append("<p style=\"color:#9aa5b1;font-size:11px\">Boxer Stock {} · dati dalla Browse API ufficiale di eBay. "
-             "I prezzi in sterline, franchi e zloty sono convertiti con i cambi di sorveglia.ini.</p>".format(VERSIONE))
+        h.append('<p style="color:#b3261e"><b>Problema:</b> {}</p>'.format(e(rap.bloccato)))
+    for titolo, righe in _sezioni(rap, cs):
+        h.append('<p style="margin:20px 0 6px;font-weight:bold;text-transform:uppercase;font-size:13px;'
+                 'color:#555">{}</p>'.format(e(titolo)))
+        for tit, url, det in righe:
+            h.append('<p style="margin:0 0 12px"><a href="{}" style="color:#0b5cad">{}</a><br>'
+                     '<span style="color:#555">{}</span></p>'.format(e(url), e(tit), e(det)))
+    if not _sezioni(rap, cs) and not rap.bloccato:
+        h.append("<p>Niente di nuovo.</p>")
+    piede = []
+    if _conclusi(rap):
+        piede.append(e(_conclusi(rap)))
+    piede.append("A mano: " + " · ".join('<a href="{}" style="color:#777">{}</a>'.format(e(u), e(n))
+                                         for n, u in link_manuali()))
+    if rap.errori:
+        piede.append("{} ricerche non riuscite (dettagli in dati\\boxer_stock.log)".format(len(rap.errori)))
+    h.append('<p style="margin-top:24px;color:#777;font-size:13px">{}</p>'.format("<br>".join(piede)))
     h.append("</body></html>")
     return "\n".join(h)
