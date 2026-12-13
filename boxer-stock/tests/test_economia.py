@@ -256,16 +256,30 @@ class TestRevisione(unittest.TestCase):
         self.assertEqual(v.cosi.stima.rif_totale, 328)  # 25° percentile
         self.assertEqual(v.revisione.stima.rif_totale, 566)  # 75° percentile
         r = riepiloga([ris], c, 0, prezzo_richiesto=249)
-        self.assertAlmostEqual(r.massimo, 124, delta=2)
-        self.assertAlmostEqual(r.offerta_apertura, 75, delta=2)
+        self.assertAlmostEqual(r.massimo, 136, delta=2)  # ROI 30%
+        self.assertAlmostEqual(r.offerta_apertura, 95, delta=2)  # 70%
         self.assertLess(r.utile_al_richiesto, 0)
-        # taratura proposta: 40° percentile, ROI 30%, apertura 70%
-        c.imposta("stati", "quantile_da_revisionare", 40)
-        c.imposta("vendita", "roi_obiettivo_pct", 30)
-        c.imposta("vendita", "offerta_apertura_pct", 70)
+        # con i vecchi valori (ROI 40%, apertura 60%) era 124 / 75
+        c.imposta("vendita", "roi_obiettivo_pct", 40)
+        c.imposta("vendita", "offerta_apertura_pct", 60)
         valuta(ris, c)
         r = riepiloga([ris], c, 0, prezzo_richiesto=249)
-        self.assertGreater(r.offerta_apertura, 100)
+        self.assertAlmostEqual(r.massimo, 124, delta=2)
+        self.assertAlmostEqual(r.offerta_apertura, 75, delta=2)
+
+    def test_taratura_bing_con_revisionati(self):
+        """743 e 728 € segnati come revisionati: il lotto R65 conviene revisionarlo."""
+        c = cfg()
+        ris = self._ris(BING, generici=[566, 491, 426, 417, 328, 289, 185])
+        for dm in ris.mercati.values():
+            dm.venduti["revisionato"] = [743, 728]
+        v = valuta(ris, c)
+        self.assertAlmostEqual(v.cosi.stima.rif_totale, 308.5)
+        self.assertAlmostEqual(v.revisione.stima.rif_totale, 735.5)
+        self.assertEqual(v.scelto, "revisionato")
+        r = riepiloga([ris], c, 0, prezzo_richiesto=249)
+        self.assertAlmostEqual(r.massimo, 140, delta=2)
+        self.assertAlmostEqual(r.offerta_apertura, 98, delta=2)
 
 
 class TestConfig(unittest.TestCase):

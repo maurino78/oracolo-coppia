@@ -200,13 +200,16 @@ def crea_ricerca(codice: str, descrizione: str, diz: Dizionario, classe: str = "
     r.sigle = sigle(descrizione)
     # unità: colonna 'unita' > parole nella descrizione (coppia, set...) > abitudine del pezzo.
     # Un codice BMW o un lato (destro/sinistro) indicano un pezzo singolo.
-    predefinita = voce.unita if voce else "pezzo"
-    if codice or any(l in ("destro", "sinistro") for l in lati_in(descrizione)):
+    # Un codice BMW, UNA sigla completa o UN lato indicano un pezzo singolo, ma due codici/sigle diverse, entrambi i lati,
+    # "Paar", "Satz", "coppia" fanno di nuovo una coppia (unita_da_testo lo riconosce).
+    abitudine = voce.unita if voce else "pezzo"
+    predefinita = abitudine
+    una_sigla = len([x for x in r.sigle if x.count("/") == 2]) == 1  # es. solo 64/32/2030 = un carburatore
+    if codice or una_sigla or any(l in ("destro", "sinistro") for l in lati_in(descrizione)):
         predefinita = "pezzo"
-    dalla_descr = unita_da_testo(descrizione, predefinita) if descrizione else "pezzo"
+    testo_unita = (codice + " " + descrizione).strip()
+    dalla_descr = unita_da_testo(testo_unita, abitudine) if testo_unita else "pezzo"
     r.unita = unita or (dalla_descr if dalla_descr != "pezzo" else predefinita)
-    if r.unita == "set" and predefinita == "coppia":
-        r.unita = "coppia"
     r.stato = stato or stato_da_descrizione(descrizione)
     if r.unita != "pezzo":
         r.chiave += "|" + r.unita

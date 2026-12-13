@@ -90,8 +90,9 @@ Apri `codici_esempio.csv` con Excel e salvalo con il nome **`codici.csv`**
   vale `funzionante`. `usato` vale come funzionante.
 - **unita** (facoltativa): `pezzo`, `coppia` o `set`. Se è vuota: "coppia", "paio", "dx e sx" o due sigle
   nella descrizione = coppia. Carburatori, cilindri, testate, collettori di scarico e ammortizzatori sono
-  **coppia** per abitudine, a meno che tu scriva il lato (destro/sinistro) o il codice BMW, che indicano
-  un pezzo singolo. **Le coppie non si dividono per 2**: una coppia si confronta solo con annunci di coppie.
+  **coppia** per abitudine, a meno che tu scriva un lato (destro/sinistro), una sola sigla (64/32/2030) o il
+  codice BMW, che indicano un pezzo singolo. Due codici o due sigle diverse, entrambi i lati (dx+sx,
+  links+rechts, L/R), "Paar", "Satz" o "coppia" fanno di nuovo una coppia. **Le coppie non si dividono per 2**: una coppia si confronta solo con annunci di coppie.
 - Colonna facoltativa **classe** per l'ingombro: `P` piccolo, `M` medio, `G` grande, `X` ingombrante.
   Di solito non serve: il programma la deduce dal tipo di pezzo.
 
@@ -118,7 +119,7 @@ python boxer_stock.py --help                tutte le opzioni
 
 In alto ci sono i numeri che contano:
 
-- **Massimo da pagare**: oltre questa cifra il lotto non ti dà il rendimento minimo che hai scelto (40% predefinito).
+- **Massimo da pagare**: oltre questa cifra il lotto non ti dà il rendimento minimo che hai scelto (30% predefinito).
 - **Offerta d'apertura**: da dove partire nella trattativa.
 - **Utile atteso**: quanto ti resta se chiudi all'offerta d'apertura.
 
@@ -190,11 +191,11 @@ Si apre con il Blocco note. Ogni voce è spiegata nel file. Le più importanti:
 | `[spedizione_it]`, `[spedizione_de]` | **Mettici le tue tariffe reali** per classe P/M/G/X. È quello che sposta di più il risultato sui pezzi piccoli. | 7/10/15/35 € IT – 13/18/28/60 € DE |
 | `profilo` | `professionale` o `privato` (commissioni eBay) | professionale |
 | `regime_iva` | `margine`, `ordinario`, `forfettario` – **chiedi al commercialista** | margine |
-| `roi_obiettivo_pct` | rendimento minimo sul prezzo pagato | 40 |
+| `roi_obiettivo_pct` | rendimento minimo sul prezzo pagato | 30 |
 | `minuti_per_pezzo`, `costo_orario` | quanto vale il tuo tempo | 20 min, 25 €/h |
 | `fattore_prezzo_venduto` | quanto si incassa rispetto al prezzo chiesto negli annunci | 0,85 |
 | `quota_vendita` | quanta parte del lotto pensi di vendere | 0,85 |
-| `offerta_apertura_pct` | offerta d'apertura in % del massimo | 60 |
+| `offerta_apertura_pct` | offerta d'apertura in % del massimo | 70 |
 | `[stati]` | percentili per i venduti senza stato; valore di ogni stato rispetto al funzionante | 25° / 75°; nuovo 1,8 · revisionato 1,35 · da revisionare 0,55 |
 | `[revisione] tariffa_oraria` | la tua tariffa d'officina per lo scenario revisione | 35 €/h |
 | `[revisione_pezzi]` | ricambi € e ore per revisionare UN pezzo (la coppia vale doppio) | carburatore 45 € + 2,5 h ... |

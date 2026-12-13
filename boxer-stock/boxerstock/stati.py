@@ -97,8 +97,23 @@ def stato_da_cella(v: str) -> str:
 _RE_COPPIA = re.compile(
     r"(?<![a-z0-9])(?:paar|paarweise|vergaserpaar|coppia(?!\s+conica)|paio|pair|2\s?x|2\s?stuck|2\s?stk|"
     r"2\s?pezzi|2\s?pz|beide|links\s?(?:und|\+|/|&|-)\s?rechts|rechts\s?(?:und|\+|/|&|-)\s?links|"
-    r"dx\s?(?:e|\+|/|-|&)\s?sx|sx\s?(?:e|\+|/|-|&)\s?dx|destro\s?e\s?sinistro|sinistro\s?e\s?destro)(?![a-z0-9])"
+    r"li\.?\s?(?:\+|/|&|-|und)\s?re\.?|re\.?\s?(?:\+|/|&|-|und)\s?li\.?|"
+    r"l\s?(?:\+|/|&)\s?r|r\s?(?:\+|/|&)\s?l|left\s?(?:and|\+|/|&)\s?right|"
+    r"dx\s?(?:e|\+|/|-|&)\s?sx|sx\s?(?:e|\+|/|-|&)\s?dx|destr[oaie]\s?(?:e|\+|/|&)\s?sinistr[oaie]|"
+    r"sinistr[oaie]\s?(?:e|\+|/|&)\s?destr[oaie])(?![a-z0-9])"
 )
+# codice BMW a 11 cifre, anche scritto "11 12 1 335 060" o "11.12.1.335.060"
+_RE_CODICE_BMW = re.compile(r"(?<![0-9])\d{2}[ .]?\d{2}[ .]?\d[ .]?\d{3}[ .]?\d{3}(?![0-9])")
+
+
+def codici_bmw(testo: str):
+    """Codici BMW (11 cifre) diversi presenti nel testo."""
+    out = []
+    for m in _RE_CODICE_BMW.finditer(testo or ""):
+        c = re.sub(r"[ .]", "", m.group(0))
+        if c not in out:
+            out.append(c)
+    return out
 _RE_SET = re.compile(r"(?<![a-z0-9])(?:satz|set|kit|konvolut|lotto|stock|serie|[3-9]\s?x|[3-9]\s?stuck|"
                      r"[3-9]\s?pezzi)(?![a-z0-9])")
 
@@ -106,16 +121,23 @@ _RE_SET = re.compile(r"(?<![a-z0-9])(?:satz|set|kit|konvolut|lotto|stock|serie|[
 def unita_da_testo(testo: str, predefinita: str = "pezzo") -> str:
     """Unità venduta da un annuncio (o scritta in una descrizione).
 
-    - coppia: "Paar", "coppia", "links und rechts", "dx e sx", oppure due sigle diverse
-      tipo 64/32/2030 + 64/32/2040 (carburatore destro e sinistro);
+    - coppia: "Paar", "coppia", "links und rechts", "links+rechts", "L/R", "dx e sx", entrambi i lati
+      nominati, due sigle diverse tipo 64/32/2030 + 64/32/2040, oppure due codici BMW diversi;
     - set: "Satz", "Set", "Kit", "Konvolut", "lotto", "3x" ... Per i pezzi che si vendono in
       coppia (carburatori, cilindri...) "Satz/Set" vuol dire proprio la coppia.
     """
+    from .dizionario import lati_in  # import qui: dizionario non dipende da stati
+
     t = normalizza(testo)
     if _RE_COPPIA.search(t):
         return "coppia"
     complete = [s for s in sigle(testo) if s.count("/") == 2]
-    if len(complete) >= 2:
+    if len(complete) >= 2:  # due sigle diverse: 64/32/2030 + 64/32/2040
+        return "coppia"
+    if len(codici_bmw(testo)) >= 2:  # due codici BMW diversi (destro e sinistro)
+        return "coppia"
+    lati = lati_in(testo)
+    if "destro" in lati and "sinistro" in lati:  # entrambi i lati nominati
         return "coppia"
     if _RE_SET.search(t):
         return "coppia" if predefinita == "coppia" else "set"

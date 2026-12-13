@@ -137,8 +137,8 @@ class TestEsecuzioneNormale(unittest.TestCase):
         self.assertIn("SENZA RETE", out)
         self.assertIn("25° percentile", out)
         self.assertIn("da revisionare · coppia", out)
-        self.assertIn("MASSIMO DA PAGARE:                    124 €", out)
-        self.assertIn("Offerta d'apertura:                    75 €", out)
+        self.assertIn("MASSIMO DA PAGARE:                    136 €", out)
+        self.assertIn("Offerta d'apertura:                    95 €", out)
         self.assertIn("SOPRA il massimo", out)
         self.assertIn("venderlo COSÌ COM'È", out)
 

@@ -29,7 +29,7 @@ Risponde a: **quanto vale ogni pezzo, dove venderlo, quanto resta netto, quanto 
 
 ### Valori delle colonne
 - **condizione** (stato): `nuovo` (NOS, new, neu), `revisionato`, `funzionante`, `da_revisionare` (bastler, da sistemare). `usato` = funzionante nelle righe del lotto, "stato non indicato" nei venduti. Vuota → dalla descrizione, poi `condizione_predefinita` (funzionante).
-- **unita**: `pezzo`, `coppia`, `set`. Vuota → dalla descrizione ("coppia", "paio", "Paar", "dx e sx", "links und rechts", due sigle diverse, "set/kit/serie" = coppia per i pezzi che vanno in coppia) → dal dizionario. Codice BMW o lato destro/sinistro → pezzo.
+- **unita**: `pezzo`, `coppia`, `set`. Vuota → dalla descrizione → dal dizionario. Un codice BMW, **una** sigla completa (64/32/2030) o **un** lato → pezzo. Però è **coppia** se riga o titolo contengono due codici BMW o due sigle diverse (64/32/2030 + 64/32/2040), entrambi i lati (links+rechts, links und rechts, li./re., L/R, dx+sx, destra e sinistra) oppure Paar, coppia, paio, 2x; "Satz/Set/Kit" = coppia per i pezzi che vanno in coppia, set per gli altri.
 - **classe** (ingombro per spedizione/imballo): `P` piccolo, `M` medio, `G` grande, `X` ingombrante; vuota → dal dizionario.
 - **mercato** (venduti): `DE`, `IT`, vuoto = entrambi.
 
@@ -96,8 +96,8 @@ Il report mostra **così com'è** (valore, netto, massimo) e **revisionato** (va
 netto atteso = Σ probabilità × netto        incasso atteso = Σ probabilità × prezzo
 IVA: margine = (incasso − prezzo pagato) × 22/122 · ordinario = incasso × 22/122 · forfettario/privato = 0
 utile(C) = netto atteso − IVA(C) − C − costi fissi del lotto
-massimo = C tale che utile(C) = roi_obiettivo (40%) × C       (bisezione)
-offerta d'apertura = massimo × offerta_apertura_pct (60%)
+massimo = C tale che utile(C) = roi_obiettivo (30%) × C       (bisezione)
+offerta d'apertura = massimo × offerta_apertura_pct (70%)
 ```
 Con `--prezzo-richiesto`: differenza dal massimo, utile e rendimento pagando il prezzo chiesto.
 
@@ -127,21 +127,22 @@ HTML in un file unico, leggibile da telefono (righe a schede sotto 820 px): riqu
 
 ## 12. Test
 
-91 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline.
+94 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline.
 
-## 13. Prova di taratura (13/12/2026)
+## 13. Prove di taratura
 
-Venduti reali di coppie Bing 64/32 (eBay, 90 giorni, stato non indicato): 743, 728, 566, 491, 426, 417, 328, 289, 185 €.
-Lotto: *coppia Bing 64/32/2030 + 64/32/2040 R65, da revisionare, completa, pistoni di ricambio inclusi*, richiesti 249 €.
+### Prima prova (13/12/2026, valori 2.1 originali)
+Venduti coppie Bing 64/32 (eBay, 90 giorni, stato non indicato): 743, 728, 566, 491, 426, 417, 328, 289, 185 €.
+Lotto *coppia Bing 64/32/2030 + 64/32/2040 R65, da revisionare, completa, pistoni di ricambio inclusi*, richiesti 249 €:
+massimo 124 €, apertura 75 € (ROI 40%, apertura 60%, da revisionare = 25° percentile = 328 €).
 
-| Passaggio | Valore |
-|---|---|
-| prezzo da revisionare (25° percentile) | 328 € |
-| netto per coppia (eBay.it, −71 € di costi) | 257 € |
-| netto atteso (× 0,85 × 0,9 fiducia media) | 197 € |
-| **massimo da pagare** (IVA margine, ROI 40%) | **124 €** |
-| **offerta d'apertura** (60%) | **75 €** |
-| scenario revisionato (75° percentile 566 € − 265 € di revisione) | massimo 58 € → conviene così com'è |
-| pagando 249 € | utile −52 € |
+### Seconda prova (valori attuali: ROI 30%, apertura 70%)
+743 e 728 € segnati **revisionati** (venditore polacco, set abbinati per R65); gli altri 7 senza stato.
 
-Variante proposta (non applicata ai predefiniti): `quantile_da_revisionare = 40`, `roi_obiettivo_pct = 30`, `offerta_apertura_pct = 70` → massimo 177 €, apertura 124 €; con anche `quota_vendita = 0,95` → 198 € / 138 €.
+| Lotto | Prezzo usato | Massimo | Apertura | Utile all'apertura | Pagando il richiesto |
+|---|---|---|---|---|---|
+| R65 da revisionare, richiesti 249 € | revisionato 735,5 € (mediana dei 2) − 265 € revisione → **conviene revisionarlo** (così com'è: 308 €, max 127 €) | **140 €** | **98 €** | 76 € | −47 € |
+| R75/5 64/32/9 + /10 revisionata, richiesti 350 € | 458 € (75° percentile dei 7 senza stato: i 2 revisionati sono R65 e non valgono per R75/5) | **195 €** | **136 €** | 106 € | −69 € |
+| R75/5, se i revisionati R65 valessero anche per R75/5 | 735,5 € | 321 € | 225 € | 175 € | +73 € |
+
+Costo revisione carburatore: valori predefiniti (45 € ricambi + 2,5 h a carburatore = 90 € + 5 h a coppia, a 35 €/h), da sostituire con i tempi reali.

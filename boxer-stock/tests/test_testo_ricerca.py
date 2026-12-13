@@ -154,6 +154,43 @@ class TestFiltroTitoli(unittest.TestCase):
         self.assertEqual(crea_ricerca("11121335060", "cilindro", DIZ).unita, "pezzo")
         self.assertEqual(crea_ricerca("", "albero a camme R100", DIZ).unita, "pezzo")
 
+    def test_codice_o_lato_ma_coppia(self):
+        """Codice o lato = pezzo singolo, TRANNE con due codici/sigle diverse o entrambi i lati."""
+        d = DIZ
+        # pezzo singolo
+        self.assertEqual(crea_ricerca("11121335060", "cilindro R90/6", d).unita, "pezzo")
+        self.assertEqual(crea_ricerca("", "testata sinistra R90S", d).unita, "pezzo")
+        self.assertEqual(crea_ricerca("", "carburatore Bing 64/32/2030 R65", d).unita, "pezzo")
+        # due sigle o due codici diversi
+        self.assertEqual(crea_ricerca("", "Bing 64/32/9 + 64/32/10 R75/5", d).unita, "coppia")
+        self.assertEqual(crea_ricerca("", "carburatore sinistro 64/32/2030 e 64/32/2040 R65", d).unita, "coppia")
+        self.assertEqual(crea_ricerca("11121335060", "cilindri + 11 12 1 335 059 R90/6", d).unita, "coppia")
+        # entrambi i lati
+        for descr in ("testata destra e sinistra R90S", "testate dx+sx R100", "testate sx/dx R100",
+                      "cilindri links+rechts R90", "collettori L/R R90S", "testate li./re. R100"):
+            self.assertEqual(crea_ricerca("", descr, d).unita, "coppia", descr)
+        # Paar / Satz / coppia anche con codice o lato
+        for cod, descr in (("11121335060", "cilindri Paar"), ("11121335060", "cilindri Satz"),
+                           ("11121335060", "coppia cilindri"), ("", "testata sinistra R90S Paar")):
+            self.assertEqual(crea_ricerca(cod, descr, d).unita, "coppia", descr)
+        # Satz di un pezzo che non va in coppia = set
+        self.assertEqual(crea_ricerca("", "frecce Satz R65", d).unita, "set")
+
+    def test_titoli_coppia(self):
+        r = crea_ricerca("11121335060", "cilindro R90/6", DIZ)
+        u = lambda t: r.valuta_titolo(t).unita  # noqa: E731
+        self.assertEqual(u("BMW Zylinder 11121335060"), "pezzo")
+        self.assertEqual(u("BMW Zylinder 11121335060 links"), "pezzo")
+        self.assertEqual(u("BMW Zylinder 11121335060 links+rechts"), "coppia")
+        self.assertEqual(u("BMW Zylinder 11121335060 L/R"), "coppia")
+        self.assertEqual(u("BMW Zylinder 11121335060 + 11121335059"), "coppia")
+        self.assertEqual(u("BMW Zylinder 11121335060 Satz"), "coppia")
+        self.assertEqual(u("BMW Zylinder 11121335060 Paar"), "coppia")
+        r = crea_ricerca("", "coppia carburatori Bing 64/32 R75", DIZ)
+        self.assertEqual(r.valuta_titolo("BMW R75/5 Vergaser 64/32/9 64/32/10").unita, "coppia")
+        self.assertEqual(r.valuta_titolo("BMW R75/5 Vergaser 64/32/9 rechts").unita, "pezzo")
+        self.assertEqual(r.valuta_titolo("BMW R75/5 Vergaser rechts links").unita, "coppia")
+
     def test_sigle_bing(self):
         r = crea_ricerca("", "coppia Bing 64/32/2030 + 64/32/2040 R65, da revisionare, completa, "
                              "pistoni di ricambio inclusi", DIZ)
