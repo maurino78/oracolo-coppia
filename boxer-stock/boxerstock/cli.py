@@ -67,6 +67,19 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--no-apri", action="store_true", help="non aprire il report nel browser")
     p.add_argument("--verifica-chiavi", action="store_true", help="controlla solo che le chiavi eBay funzionino")
     p.add_argument("--storico", metavar="CODICE_O_TESTO", help="mostra lo storico dei prezzi di un pezzo")
+    g = p.add_argument_group("sorveglianza quotidiana (rastrello su tutti gli eBay europei)")
+    g.add_argument("--sorveglia", action="store_true",
+                   help="cerca gli annunci nuovi di boxer 2 valvole e manda la mail (con --demo: prova finta)")
+    g.add_argument("--non-inviare", action="store_true", help="con --sorveglia: prepara il report ma non manda la mail")
+    g.add_argument("--automatico", action="store_true",
+                   help="usato dall'avvio pianificato: niente browser, un nuovo tentativo se manca la rete")
+    g.add_argument("--prova-mail", action="store_true", help="manda una mail di prova con le impostazioni di sorveglia.ini")
+    g.add_argument("--pianifica", action="store_true",
+                   help="avvio automatico in Windows agli orari di sorveglia.ini")
+    g.add_argument("--rimuovi-pianificazione", action="store_true", help="toglie l'avvio automatico")
+    g.add_argument("--stato-pianificazione", action="store_true", help="mostra se l'avvio automatico è attivo")
+    g.add_argument("--sorveglia-config", default="sorveglia.ini", metavar="FILE",
+                   help="impostazioni della sorveglianza (predefinito: sorveglia.ini)")
     p.add_argument("--versione", action="version", version="Boxer Stock " + VERSIONE)
     return p
 
@@ -79,6 +92,8 @@ def _imposta_log(cartella_dati: str) -> None:
     os.makedirs(cartella_dati, exist_ok=True)
     h = logging.FileHandler(os.path.join(cartella_dati, "boxer_stock.log"), encoding="utf-8")
     h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    for vecchio in log.handlers:
+        vecchio.close()
     log.handlers[:] = [h]
     log.setLevel(logging.INFO)
 
@@ -146,6 +161,10 @@ def _esegui(args, base: str, dati: str) -> int:
             st.chiudi()
 
     adesso = datetime.now().replace(microsecond=0)
+    if (args.sorveglia or args.prova_mail or args.pianifica or args.rimuovi_pianificazione
+            or args.stato_pianificazione):
+        from .cli_sorveglia import comando_sorveglianza
+        return comando_sorveglianza(args, cfg, diz, base, dati, adesso, _chiave_venduto)
     if args.demo:
         return _demo(args, cfg, diz, base, dati, adesso, costi_fissi)
 

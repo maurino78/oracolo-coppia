@@ -1,4 +1,4 @@
-# Boxer Stock 2.1 – specifiche
+# Boxer Stock 2.2 – specifiche
 
 Valutazione di lotti di ricambi BMW boxer 2 valvole (R45–R100), usati e NOS, da rivendere su eBay.de ed eBay.it.
 Risponde a: **quanto vale ogni pezzo, dove venderlo, quanto resta netto, quanto pagare al massimo il lotto e con che offerta aprire**.
@@ -9,11 +9,11 @@ Risponde a: **quanto vale ogni pezzo, dove venderlo, quanto resta netto, quanto 
 |---|---|
 | Sistema | Windows (funziona anche su Linux/macOS) |
 | Python | 3.8 o più recente; solo libreria standard (urllib, sqlite3, csv, configparser, statistics, unittest) |
-| Dati di mercato | solo **eBay Browse API** ufficiale (`item_summary/search`, annunci attivi, OAuth client credentials) |
+| Dati di mercato | solo **eBay Browse API** ufficiale (`item_summary/search` e `item/{id}`, OAuth client credentials) |
 | Niente scraping | Subito, Kleinanzeigen, pagine HTML eBay, Louis, Stark: solo **link da aprire a mano** |
 | Venduti | eBay non dà accesso ai prezzi di vendita (Finding API chiusa il 4/2/2025, Marketplace Insights riservata): si usano venduti **registrati da te** e annunci **spariti** tra due controlli |
 | Lingua | interfaccia, messaggi e report in italiano |
-| Dati salvati | SQLite locale; venditori anonimizzati (hash), niente titoli nello storico permanente |
+| Dati salvati | SQLite locale; venditori anonimizzati (hash) o non salvati; titoli e link solo per gli annunci seguiti dalla sorveglianza, cancellati dopo `giorni_archivio` |
 
 ## 2. File
 
@@ -26,6 +26,10 @@ Risponde a: **quanto vale ogni pezzo, dove venderlo, quanto resta netto, quanto 
 | `ebay_chiavi.txt` | `client_id=…` / `client_secret=…` (oppure variabili d'ambiente `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`); escluso da git |
 | `dati/storico.sqlite` | storico prezzi, annunci visti, venduti, cache, contatore chiamate |
 | `report/report_AAAAMMGG_HHMM.html/.csv` | report per browser/telefono e per Excel |
+| `sorveglia.ini` | sorveglianza: mail (mittente, destinatari, server), orari e giorni, siti, filtri, spedizione, dogana, cambi, archivio; creato da `sorveglia_esempio.ini`; escluso da git |
+| `mail_password.txt` | password per le app dell'account che spedisce (oppure variabile `BOXER_MAIL_PASSWORD`); escluso da git |
+| `sorveglia_ricerche.csv` | `lingua;tipo;query` (lingua: tutte/de/it/fr/nl/es/pl/en; tipo: modelli/ambiente/lotto; max 100 caratteri) |
+| `report/sorveglianza_AAAAMMGG_HHMM.html` | copia della mail di ogni giro |
 
 ### Valori delle colonne
 - **condizione** (stato): `nuovo` (NOS, new, neu), `revisionato`, `funzionante`, `da_revisionare` (bastler, da sistemare). `usato` = funzionante nelle righe del lotto, "stato non indicato" nei venduti. Vuota → dalla descrizione, poi `condizione_predefinita` (funzionante).
@@ -117,8 +121,14 @@ Con `--prezzo-richiesto`: differenza dal massimo, utile e rendimento pagando il 
 | `--config FILE`, `--senza-cache`, `--no-apri` | file di configurazione, ignora cache, non aprire il browser |
 | `--verifica-chiavi` | prova le chiavi eBay |
 | `--storico CODICE_O_TESTO` | andamento dei prezzi di un pezzo |
+| `--sorveglia` | un giro di sorveglianza e la mail (con `--demo`: annunci finti, nessuna mail) |
+| `--non-inviare` | con `--sorveglia`: solo il report, niente mail |
+| `--prova-mail` | mail di prova con le impostazioni di `sorveglia.ini` |
+| `--pianifica`, `--rimuovi-pianificazione`, `--stato-pianificazione` | avvio automatico in Windows (Utilità di pianificazione) |
+| `--automatico` | usato dall'avvio pianificato: niente browser, un secondo tentativo dopo 10 minuti se manca la rete, problemi gravi segnalati per mail |
+| `--sorveglia-config FILE` | altro file al posto di `sorveglia.ini` |
 
-`avvia.bat`: menu 1 analizza · 2 demo · 3 verifica chiavi · 4 storico · 5 cartella report · 6 test · 7 analizza senza internet · 8 esci; si può trascinare un CSV sull'icona.
+`avvia.bat`: menu 1 analizza · 2 demo · 3 verifica chiavi · 4 storico · 5 cartella report · 6 test · 7 analizza senza internet · 8 demo sorveglianza · 9 prova mail · S sorveglianza adesso · A pianifica · B togli pianificazione · E esci; si può trascinare un CSV sull'icona.
 
 ## 10. API eBay e robustezza
 
@@ -130,9 +140,25 @@ HTML in un file unico, leggibile da telefono (righe a schede sotto 820 px): riqu
 
 ## 12. Test
 
-100 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline.
+131 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline; sorveglianza: siti europei, filtro 2 valvole, valute, dogana, esiti venduto/invenduto/sparito, giri successivi senza doppioni, mail con SMTP finto (due account, password sbagliata), orari e XML dell'Utilità di pianificazione.
 
-## 13. Prove di taratura
+## 13. Sorveglianza quotidiana
+
+| Voce | Specifica |
+|---|---|
+| Siti | tutti i marketplace europei della Browse API: EBAY_DE, EBAY_AT, EBAY_CH, EBAY_IT, EBAY_FR, EBAY_BE (`nl-BE` e `fr-BE`), EBAY_NL, EBAY_ES, EBAY_PL, EBAY_GB, EBAY_IE; ognuno attivabile in `[siti]` |
+| Ricerche | per sito: righe di `sorveglia_ricerche.csv` nella lingua del sito + "tutte"; `sort=newlyListed`; due passate (predefinita = prezzo fisso, `filter=buyingOptions:{AUCTION}`); fino a `pagine_massime` × 200 annunci, ci si ferma al primo annuncio con `itemOriginDate` anteriore all'ultimo giro riuscito − 2 ore (primo giro: `giorni_primo_giro`) |
+| Spedizione | `X-EBAY-C-ENDUSERCTX: contextualLocation=country=IT,zip=<cap>`: costo verso l'Italia; se manca, stima per classe da `[spedizione]` |
+| Filtro | annuncio già in archivio = già visto; stesso `itemId` su più siti = doppione; paese in `escludi_paesi`; titolo con modello R45–R100, oppure "BMW" + parole 2V (Zweiventiler, 2V, airhead, /5 /6 /7, 2 valvole, 2 soupapes, 2 kleppen, 2 válvulas, 2 zawory, 2 valve) senza modelli di altre BMW (K, R850–R1300, R18, R12, nineT, F, G, S1000, C, auto); lotti: "BMW" + "boxer" + parola da lotto; prezzo tra `prezzo_minimo` (non per le aste) e `prezzo_massimo` |
+| Costo in officina | prezzo (asta: offerta attuale) + spedizione + dogana fuori UE = (prezzo + spedizione) × (IVA + dazio) + spese fisse; valute convertite con `[cambi]` |
+| Valutazione | pezzo e unità dal titolo (senza "Paar/coppia/links+rechts" = pezzo singolo; "Satz" di un pezzo che va a coppie = coppia), stato dal titolo; massimo e valore calcolati come una riga di `codici.csv` con quantità 1, usando venduti registrati e conclusi della sorveglianza |
+| Sezioni mail | affari (costo ≤ massimo), sotto il mercato (costo < 80% del valore), lotti, aste entro `ore_aste`, altri nuovi (max `righe_altri`), conclusi e statistiche per pezzo, link manuali (Kleinanzeigen, Subito, willhaben, leboncoin, Marktplaats); oggetto con il numero di affari, lotti, aste e nuovi |
+| Archivio | tabella `sorv_annunci` nello storico; si seguono i pezzi riconosciuti non lotti: `getItem` quando l'asta/inserzione è scaduta o dopo 7 giorni, al massimo `controlli_massimi` a giro. Esito: asta finita con offerte = venduto (prezzo finale), senza = invenduto; prezzo fisso esaurito = venduto, scaduto = invenduto, rinnovato = +1 invenduto; non trovato prima della fine = sparito; più pezzi disponibili/venduti = commerciante (non si segue più). Venduti e invenduti di DE/AT → EBAY_DE e IT → EBAY_IT finiscono in `vendite` (`registra_conclusi`). Pulizia dopo `giorni_archivio` |
+| Mail | `smtplib`, SSL (465), STARTTLS (587) o in chiaro; mittente e utente SMTP separati dai destinatari (anche più di uno); HTML + testo; nessuna mail se il giro è vuoto (salvo `invia_se_vuota`); errori di autenticazione, server e destinatari spiegati in italiano |
+| Pianificazione | `schtasks /Create /XML`: un'attività "Boxer Stock Sorveglianza" con un innesco giornaliero (o settimanale nei giorni scelti) per ogni orario, `StartWhenAvailable` (recupera gli avvii saltati a PC spento), `pythonw.exe` senza finestra; fuori da Windows viene proposta la riga per crontab |
+| Chiamate | circa 130 ricerche + fino a 250 controlli a giro |
+
+## 14. Prove di taratura
 
 ### Prima prova (13/12/2026, valori 2.1 originali)
 Venduti coppie Bing 64/32 (eBay, 90 giorni, stato non indicato): 743, 728, 566, 491, 426, 417, 328, 289, 185 €.

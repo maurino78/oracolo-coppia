@@ -3,3 +3,5 @@ dati/
 report/
 __pycache__/
 *.pyc
+sorveglia.ini
+mail_password.txt

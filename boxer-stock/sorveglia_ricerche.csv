@@ -1,0 +1,23 @@
+lingua;tipo;query
+# Ricerche della sorveglianza. lingua: tutte, de, it, fr, nl, es, pl, en (ogni sito usa la sua lingua + "tutte").
+# tipo: modelli (pezzi per modello), ambiente (parole del mondo boxer 2 valvole), lotto (stock, Konvolut...).
+# Tra parentesi, separate da virgola, le alternative (eBay cerca l'una O l'altra). Massimo 100 caratteri.
+# Ogni riga costa 1 chiamata per sito (2 con le aste attive) e per pagina letta.
+tutte;modelli;BMW (R45, R50/5, R60/5, R60/6, R60/7, R65, R65LS, R75/5, R75/6, R75/7)
+tutte;modelli;BMW (R80, R80/7, R80GS, R80RT, R80ST, R90/6, R90S, R100, R100RS, R100RT, R100GS)
+tutte;modelli;BMW (R100/7, R100S, R100CS, R100T, R100R, R80R, R65GS, R60/7, R45N, R65RT)
+de;ambiente;BMW (Zweiventiler, 2V, Airhead, 2-Ventiler) Boxer
+de;lotto;BMW (Konvolut, Teilekonvolut, Nachlass, Werkstattauflösung, Sammlung, Scheunenfund) Boxer
+de;lotto;BMW Motorrad (Konvolut, Teilekonvolut, Nachlass, Werkstattauflösung) (R65, R75, R80, R90, R100)
+it;ambiente;BMW boxer (2 valvole, 2V, airhead)
+it;lotto;BMW (stock, lotto, blocco, svuoto, rimanenze) ricambi (R65, R75, R80, R90, R100, boxer)
+fr;ambiente;BMW boxer (2 soupapes, 2V, airhead)
+fr;lotto;BMW (lot, stock, destockage) pièces (R65, R75, R80, R90, R100, boxer)
+nl;ambiente;BMW boxer (2 kleppen, 2V, airhead)
+nl;lotto;BMW (partij, kavel, onderdelen) (R65, R75, R80, R90, R100, boxer)
+es;ambiente;BMW boxer (2 válvulas, 2V, airhead)
+es;lotto;BMW (lote, stock) piezas (R65, R75, R80, R90, R100, boxer)
+pl;ambiente;BMW boxer (2 zawory, 2V, airhead)
+pl;lotto;BMW (zestaw, pakiet, części) (R65, R75, R80, R90, R100, boxer)
+en;ambiente;BMW (airhead, 2 valve, 2V) boxer
+en;lotto;BMW (job lot, bundle, spares, joblot) (R65, R75, R80, R90, R100, airhead)

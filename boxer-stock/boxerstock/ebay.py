@@ -218,32 +218,19 @@ class ClientEbay:
             return stato, h, dati
         raise ErroreRete("eBay non raggiungibile ({}). Controlla la connessione internet.".format(ultimo))
 
-    # ------------------------------------------------------------ ricerca
-    def cerca(self, query: str, mercato: str, usa_cache: bool = True) -> Tuple[List[dict], int]:
-        """Restituisce (item_summaries grezzi, totale annunci dichiarato da eBay)."""
-        adesso = self.adesso()
-        ore = self.cfg.f("api", "cache_ore")
-        if self.storico is not None and usa_cache:
-            c = self.storico.cache_leggi(query, mercato, adesso, ore)
-            if c is not None:
-                self.da_cache += 1
-                return c["items"], c["total"]
-        if self.storico is not None and self.storico.chiamate_oggi(adesso) >= self.limite_giorno:
-            raise ErroreLimite("raggiunto il limite di {} chiamate per oggi (config.ini [api] limite_chiamate_giorno)"
-                               .format(self.limite_giorno))
-        paese = "DE" if mercato == "EBAY_DE" else "IT"
-        cap = self.cfg.s("api", "cap_de" if paese == "DE" else "cap_it")
-        params = {"q": query, "limit": str(max(1, min(200, self.cfg.i("api", "limite_annunci"))))}
-        url = self.base + "/buy/browse/v1/item_summary/search?" + urllib.parse.urlencode(params)
+    # ------------------------------------------------------------ GET con token e conteggio
+    def _get(self, url: str, mercato: str, lingua: str, paese: str, cap: str,
+             adesso: datetime) -> Tuple[int, bytes]:
+        """GET verso la Browse API: rinnova il token se scaduto, conta la chiamata."""
         contesto = urllib.parse.quote("country={},zip={}".format(paese, cap), safe="")
-
+        stato, dati = 0, b""
         for giro in (1, 2):
             intest = {
                 "Authorization": "Bearer " + self.token(),
                 "X-EBAY-C-MARKETPLACE-ID": mercato,
                 # i costi di spedizione vengono calcolati per un acquirente in quel paese
                 "X-EBAY-C-ENDUSERCTX": "contextualLocation=" + contesto,
-                "Accept-Language": "de-DE" if paese == "DE" else "it-IT",
+                "Accept-Language": lingua,
                 "User-Agent": "boxer-stock/" + VERSIONE,
             }
             if self.pausa > 0 and self.chiamate_fatte:
@@ -256,10 +243,79 @@ class ClientEbay:
                 self._token = None  # token scaduto o revocato: se ne chiede uno nuovo e si riprova
                 continue
             break
+        return stato, dati
+
+    def _controlla_limite(self, adesso: datetime) -> None:
+        if self.storico is not None and self.storico.chiamate_oggi(adesso) >= self.limite_giorno:
+            raise ErroreLimite("raggiunto il limite di {} chiamate per oggi (config.ini [api] limite_chiamate_giorno)"
+                               .format(self.limite_giorno))
+
+    @staticmethod
+    def _errori_comuni(stato: int, dati: bytes) -> None:
         if stato == 401 or stato == 403:
             raise ErroreChiavi("accesso negato da eBay ({}): {}".format(stato, _messaggio_errore(dati)))
         if stato == 429:
             raise ErroreLimite("eBay dice che sono state fatte troppe chiamate (429). Riprova più tardi.")
+
+    def cerca_nuovi(self, query: str, mercato: str, lingua: str, paese: str, cap: str,
+                    filtro: str = "", ordina: str = "newlyListed", limite: int = 200,
+                    inizio: int = 0) -> Tuple[List[dict], int]:
+        """Ricerca per la sorveglianza: senza cache, con filtro e ordinamento. Restituisce gli
+        itemSummary grezzi (completi: servono date, offerte e prezzo corrente) e il totale."""
+        adesso = self.adesso()
+        self._controlla_limite(adesso)
+        params = {"q": query, "limit": str(max(1, min(200, limite))), "offset": str(max(0, inizio))}
+        if ordina:
+            params["sort"] = ordina
+        if filtro:
+            params["filter"] = filtro
+        url = self.base + "/buy/browse/v1/item_summary/search?" + urllib.parse.urlencode(params)
+        stato, dati = self._get(url, mercato, lingua, paese, cap, adesso)
+        self._errori_comuni(stato, dati)
+        if stato != 200:
+            raise ErroreEbay("ricerca '{}' su {} fallita (errore {}): {}".format(
+                query, mercato, stato, _messaggio_errore(dati)))
+        try:
+            j = json.loads(dati.decode("utf-8"))
+        except ValueError:
+            raise ErroreEbay("risposta di eBay non leggibile per '{}'".format(query))
+        items = j.get("itemSummaries") or []
+        return items, int(j.get("total") or len(items))
+
+    def dettaglio(self, item_id: str, mercato: str, lingua: str, paese: str, cap: str) -> Optional[dict]:
+        """getItem: stato attuale di un annuncio. None se eBay non lo trova più (rimosso o concluso)."""
+        adesso = self.adesso()
+        self._controlla_limite(adesso)
+        url = self.base + "/buy/browse/v1/item/" + urllib.parse.quote(item_id, safe="")
+        stato, dati = self._get(url, mercato, lingua, paese, cap, adesso)
+        self._errori_comuni(stato, dati)
+        if stato in (404, 410):
+            return None
+        if stato != 200:
+            raise ErroreEbay("controllo annuncio {} fallito (errore {}): {}".format(
+                item_id, stato, _messaggio_errore(dati)))
+        try:
+            return json.loads(dati.decode("utf-8"))
+        except ValueError:
+            raise ErroreEbay("risposta di eBay non leggibile per l'annuncio {}".format(item_id))
+
+    # ------------------------------------------------------------ ricerca
+    def cerca(self, query: str, mercato: str, usa_cache: bool = True) -> Tuple[List[dict], int]:
+        """Restituisce (item_summaries grezzi, totale annunci dichiarato da eBay)."""
+        adesso = self.adesso()
+        ore = self.cfg.f("api", "cache_ore")
+        if self.storico is not None and usa_cache:
+            c = self.storico.cache_leggi(query, mercato, adesso, ore)
+            if c is not None:
+                self.da_cache += 1
+                return c["items"], c["total"]
+        self._controlla_limite(adesso)
+        paese = "DE" if mercato == "EBAY_DE" else "IT"
+        cap = self.cfg.s("api", "cap_de" if paese == "DE" else "cap_it")
+        params = {"q": query, "limit": str(max(1, min(200, self.cfg.i("api", "limite_annunci"))))}
+        url = self.base + "/buy/browse/v1/item_summary/search?" + urllib.parse.urlencode(params)
+        stato, dati = self._get(url, mercato, "de-DE" if paese == "DE" else "it-IT", paese, cap, adesso)
+        self._errori_comuni(stato, dati)
         if stato != 200:
             raise ErroreEbay("ricerca '{}' su {} fallita (errore {}): {}".format(
                 query, mercato, stato, _messaggio_errore(dati)))

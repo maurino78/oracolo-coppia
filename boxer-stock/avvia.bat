@@ -40,10 +40,23 @@ echo    4  Storico prezzi di un pezzo
 echo    5  Apri la cartella dei report
 echo    6  Esegui i test
 echo    7  Analizza codici.csv SENZA internet (solo venduti.csv)
-echo    8  Esci
 echo.
-choice /c 12345678 /n /m "  Scegli un numero: "
-if errorlevel 8 exit /b
+echo    SORVEGLIANZA QUOTIDIANA (tutti gli eBay europei, mail)
+echo    8  Demo della sorveglianza (senza internet, senza mail)
+echo    9  Manda una mail di prova
+echo    S  Fai partire la sorveglianza adesso
+echo    A  Pianifica: parte da sola agli orari di sorveglia.ini
+echo    B  Togli la pianificazione
+echo.
+echo    E  Esci
+echo.
+choice /c 123456789SABE /n /m "  Scegli: "
+if errorlevel 13 exit /b
+if errorlevel 12 goto togli
+if errorlevel 11 goto pianifica
+if errorlevel 10 goto sorveglia
+if errorlevel 9 goto provamail
+if errorlevel 8 goto demosorv
 if errorlevel 7 goto offline
 if errorlevel 6 goto test
 if errorlevel 5 goto cartella
@@ -103,6 +116,39 @@ goto menu
 
 :test
 %PY% -m unittest discover -s tests
+echo.
+pause
+goto menu
+
+:demosorv
+%PY% boxer_stock.py --sorveglia --demo
+echo.
+pause
+goto menu
+
+:provamail
+%PY% boxer_stock.py --prova-mail
+echo.
+echo  Le impostazioni sono in sorveglia.ini (si apre con il Blocco note),
+echo  la password per le app del mittente in mail_password.txt
+echo.
+pause
+goto menu
+
+:sorveglia
+%PY% boxer_stock.py --sorveglia
+echo.
+pause
+goto menu
+
+:pianifica
+%PY% boxer_stock.py --pianifica
+echo.
+pause
+goto menu
+
+:togli
+%PY% boxer_stock.py --rimuovi-pianificazione
 echo.
 pause
 goto menu

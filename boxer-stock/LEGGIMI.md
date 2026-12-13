@@ -12,6 +12,10 @@ Lui cerca su eBay.de ed eBay.it e ti dice, per ogni pezzo e per tutto il lotto:
 
 Il risultato è una pagina che si apre nel browser (anche dal telefono) e un file per Excel.
 
+In più c'è la **sorveglianza quotidiana** (punto 7): ogni giorno, agli orari che scegli tu, il
+programma passa al rastrello **tutti gli eBay europei** cercando ricambi boxer 2 valvole messi in
+vendita da poco e ti manda una mail con affari, lotti e aste in chiusura.
+
 ---
 
 ## 1. Installazione su Windows (una volta sola, 10 minuti)
@@ -234,6 +238,9 @@ Si apre con il Blocco note. Ogni voce è spiegata nel file. Le più importanti:
 | `config.ini` | le impostazioni |
 | `dizionario_extra.csv` | pezzi aggiunti da te al dizionario |
 | `ebay_chiavi.txt` | le tue chiavi eBay (da creare, **non condividerlo**) |
+| `sorveglia.ini` | mail, orari e siti della sorveglianza (si crea da solo da `sorveglia_esempio.ini`) |
+| `mail_password.txt` | la password per le app dell'account che spedisce (da creare, **non condividerlo**) |
+| `sorveglia_ricerche.csv` | le parole cercate dalla sorveglianza, per lingua |
 | `report\` | i report HTML e CSV (uno per ogni analisi) |
 | `dati\` | storico dei prezzi (`storico.sqlite`) e registro errori |
 | `lotto_bing_r65.csv` | il lotto di prova della taratura (coppia Bing R65) |
@@ -242,3 +249,90 @@ Si apre con il Blocco note. Ogni voce è spiegata nel file. Le più importanti:
 | `boxer_stock.py`, `boxerstock\`, `tests\` | il programma e i suoi test (`avvia.bat` → 6; `avvia.bat` → 7 = senza internet) |
 
 Per fare una copia di sicurezza dello storico basta copiare la cartella `dati`.
+
+---
+
+## 7. Sorveglianza quotidiana: il rastrello su tutti gli eBay europei
+
+### Cosa fa
+A ogni orario che scegli, il programma:
+
+1. cerca su **12 siti**: eBay.de, .at, .ch, .it, .fr, .be (olandese e francese), .nl, .es, .pl,
+   .co.uk, .ie — sono tutti i siti europei che l'API ufficiale di eBay permette di interrogare
+   (Portogallo, Svezia, Danimarca, Cechia ecc. non hanno un eBay interrogabile: i loro venditori
+   compaiono comunque su eBay.de);
+2. per ogni sito usa le ricerche nella sua lingua (`sorveglia_ricerche.csv`): modelli R45–R100,
+   parole come *Zweiventiler*, *airhead*, *2 valvole*, e le parole dei lotti (*Konvolut, Nachlass,
+   Werkstattauflösung, Sammlung, Scheunenfund, stock, lotto, lot, partij, lote...*); guarda sia le
+   inserzioni a prezzo fisso sia le aste;
+3. tiene solo gli annunci **messi dopo l'ultimo giro**, e solo i boxer 2 valvole (scarta K, R850–R1250,
+   F, G, R18, auto...). Lo stesso annuncio visto su più siti conta una volta;
+4. calcola **quanto ti costa arrivato in officina**: prezzo + spedizione verso l'Italia + **dogana** se
+   viene da fuori UE (Svizzera, Regno Unito). Sterline, franchi e zloty sono convertiti in euro;
+5. se riconosce il pezzo, lo valuta con i tuoi venduti e calcola il **massimo da pagare**;
+6. ti manda la mail.
+
+### La mail
+- **Affari**: costano (arrivati in officina) meno del tuo massimo;
+- **Sotto il mercato**: sotto l'80% del valore ma sopra il massimo, da trattare;
+- **Lotti, Konvolut, Nachlass**: da guardare a mano;
+- **Aste in chiusura** nelle prossime 48 ore (anche quelle trovate nei giorni prima);
+- **Altri annunci nuovi**;
+- **Cosa si vende**: gli annunci dei pezzi riconosciuti vengono ricontrollati alla fine dell'asta (o una
+  volta a settimana) e il programma segna venduto, invenduto o sparito. I venduti e gli invenduti di
+  eBay.de/.at e .it entrano da soli nello storico, come le righe che scrivi in `venduti.csv`: più passa
+  il tempo, più le valutazioni si basano sul mercato vero;
+- in fondo, le ricerche pronte per **Kleinanzeigen, Subito, willhaben, leboncoin, Marktplaats** (siti
+  senza API pubblica: si aprono a mano, il programma non li legge).
+
+Se nel giro non c'è niente di nuovo la mail non parte (si cambia con `invia_se_vuota`). Il report della
+mail resta comunque in `report\sorveglianza_AAAAMMGG_HHMM.html`.
+
+### Prepararla (una volta sola, 10 minuti)
+
+**Due account di posta separati**: uno che **spedisce** (consigliato un Gmail nuovo, usato solo dal
+programma) e il tuo che **riceve**.
+
+1. Crea l'account che spedisce (es. un Gmail nuovo). In quell'account: *Gestisci il tuo account Google →
+   Sicurezza → Verifica in due passaggi* (attivala) → poi cerca **Password per le app**, creane una
+   chiamata "Boxer Stock": è un codice di 16 lettere.
+2. Accanto al programma crea il file `mail_password.txt` e scrivici **solo** quel codice (una riga).
+3. Avvia una volta `avvia.bat` → **9** (prova mail): il programma crea `sorveglia.ini`. Aprilo con il
+   Blocco note e scrivi:
+   ```
+   [mail]
+   mittente = l-account-che-spedisce@gmail.com
+   destinatari = il-tuo-indirizzo@...        (più indirizzi separati da virgola)
+   [orari]
+   orari = 07:00                              (anche più orari: 07:00, 19:00)
+   giorni = tutti                             (oppure: lun, mer, ven)
+   ```
+   Con un account non Gmail cambia `server`, `porta` e `sicurezza` (nel file ci sono gli esempi per
+   Outlook, Libero, Aruba).
+4. `avvia.bat` → **9** di nuovo: deve arrivarti la mail di prova (guarda anche nello spam).
+5. `avvia.bat` → **A** (pianifica): Windows farà partire la sorveglianza da solo agli orari scelti, anche
+   senza finestre aperte. Se a quell'ora il PC è spento, parte alla prima accensione. Ogni volta che
+   cambi gli orari in `sorveglia.ini` rifai **A**. Per toglierla: **B**.
+
+Per vedere come funziona senza internet e senza mail: `avvia.bat` → **8** (demo della sorveglianza).
+
+### Le impostazioni di `sorveglia.ini`
+| Voce | Cosa cambia | Predefinito |
+|---|---|---|
+| `[siti]` | `si`/`no` per ogni eBay | tutti `si` |
+| `prezzo_minimo`, `prezzo_massimo` | sotto/sopra questi prezzi l'annuncio non entra (viti, moto intere) | 15 € / 6.000 € |
+| `escludi_paesi` | paesi da cui non compri | US, CA, AU, CN, HK, JP, TW, TH |
+| `aste` | cercare anche le aste | si |
+| `[spedizione] cap` | il tuo CAP: la spedizione è calcolata come la vedresti tu | 53036 |
+| `[spedizione] P M G X` | spedizione stimata quando l'annuncio non la dice | 15/22/35/80 € |
+| `[dogana]` | IVA all'importazione, dazio e spese dello spedizioniere per merce fuori UE | 22% + 15 € |
+| `[cambi]` | euro per sterlina, franco, zloty: aggiornali ogni tanto | 1,17 · 1,06 · 0,23 |
+| `registra_conclusi` | i conclusi di eBay.de/.at/.it entrano nello storico | si |
+
+**Quante chiamate usa**: circa 130 ricerche a giro più fino a 250 controlli, cioè meno di 400. Con tre
+giri al giorno si resta lontani dal limite di 5.000 chiamate.
+
+**Nota sui dati eBay**: le regole dell'API eBay chiedono di non conservare i dati degli annunci più del
+necessario. Il programma tiene titolo e link solo degli annunci che segue e li cancella dopo
+`giorni_archivio` (60) giorni; non salva mai i nomi dei venditori.
+
