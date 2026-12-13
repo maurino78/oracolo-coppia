@@ -1,0 +1,4 @@
+italiano;tedesco;classe;escludi
+# Aggiungi qui i pezzi che il programma non conosce. Separa le varianti con |
+# classe: P piccolo, M medio, G grande, X ingombrante. Esempio:
+# portatarga luminoso;Kennzeichenhalter|Kennzeichenträger;P;Beleuchtung

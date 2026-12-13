@@ -1,0 +1,5 @@
+# Copia questo file con il nome  ebay_chiavi.txt  e metti le tue chiavi di PRODUZIONE.
+# Le trovi su developer.ebay.com -> Application Keys (vedi LEGGIMI.md).
+# Non condividere mai questo file con nessuno.
+client_id=IL-TUO-App-ID
+client_secret=IL-TUO-Cert-ID

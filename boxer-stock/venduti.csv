@@ -1,0 +1,4 @@
+data;codice;descrizione;prezzo;spedizione;condizione;mercato;note
+# Scrivi qui i prezzi di VENDITA REALI che vedi (venduti eBay aperti dal report, tue vendite).
+# Una riga per vendita. Le righe che iniziano con # sono ignorate. Esempio:
+# 2026-11-20;11 12 1 335 060;;155;9,90;usato;DE;visto nei venduti eBay.de
