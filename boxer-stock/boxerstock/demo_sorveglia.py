@@ -104,3 +104,41 @@ def _dettaglio(item_id: str, adesso: datetime, inizio) -> tuple:
         it["bidCount"] = 5
         it["currentBidPrice"] = {"value": "62.00", "currency": "EUR"}
     return 200, {}, json.dumps(it).encode()
+
+
+# ---------------------------------------------------------------- mail di avviso finte (Kleinanzeigen, Subito)
+
+def _mail(mittente: str, oggetto: str, html: str, mid: str) -> bytes:
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m["From"] = mittente
+    m["To"] = "tu@esempio.it"
+    m["Subject"] = oggetto
+    m["Message-ID"] = mid
+    m.set_content("Apri la mail in HTML.")
+    m.add_alternative(html, subtype="html")
+    return bytes(m)
+
+
+def mail_avvisi_finte() -> List[tuple]:
+    ka = """<html><body><table>
+<tr><td><a href="https://www.kleinanzeigen.de/s-anzeige/bmw-r100rs-vergaser-bing/2911111111-223-1234?utm_source=email">
+<img alt="Bild"></a></td>
+<td><a href="https://www.kleinanzeigen.de/s-anzeige/bmw-r100rs-vergaser-bing/2911111111-223-1234?utm_source=email">
+BMW R100RS Vergaser Bing Paar</a><br>180 € VB<br>80331 München</td></tr>
+<tr><td><a href="https://click.mail.kleinanzeigen.de/?u=https%3A%2F%2Fwww.kleinanzeigen.de%2Fs-anzeige%2Fbmw-zweiventiler-konvolut%2F2922222222-223-99">
+Konvolut BMW Zweiventiler Teile R75/5 R90/6</a><br>450 €<br>Augsburg</td></tr>
+<tr><td><a href="https://www.kleinanzeigen.de/s-anzeige/bmw-k100-tank/2933333333-223-5">BMW K100 Tank</a><br>60 €</td></tr>
+<tr><td><a href="https://www.kleinanzeigen.de/s-anzeige/bmw-r80-sitzbank/2944444444-223-7">BMW R80 Sitzbank</a><br>Zu verschenken</td></tr>
+</table><p><a href="https://www.kleinanzeigen.de/m-suchauftraege.html">Suchaufträge verwalten</a>
+<a href="https://www.kleinanzeigen.de/abmelden">Abmelden</a></p></body></html>"""
+    sub = """<html><body>
+<div><a href="https://www.subito.it/accessori-moto/carburatori-bing-bmw-r75-firenze-512345678.htm?utm_medium=email">
+Carburatori Bing BMW R75/6 coppia</a><p>Firenze (FI)</p><p>230 €</p></div>
+<div><a href="https://www.subito.it/accessori-moto/cilindro-bmw-r65-siena-512345679.htm">Cilindro BMW R65</a>
+<p>Siena (SI)</p><p>90 €</p></div>
+<p><a href="https://www.subito.it/ricerche-salvate">Gestisci le ricerche salvate</a></p></body></html>"""
+    return [("<ka-demo-1@kleinanzeigen.de>", _mail("Kleinanzeigen <noreply@kleinanzeigen.de>",
+                                                  "Neue Anzeigen für: bmw r100", ka, "<ka-demo-1@kleinanzeigen.de>")),
+            ("<sub-demo-1@subito.it>", _mail("Subito <noreply@subito.it>", "Nuovi annunci per: bmw boxer", sub,
+                                             "<sub-demo-1@subito.it>"))]

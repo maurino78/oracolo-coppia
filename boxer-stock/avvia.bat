@@ -45,12 +45,14 @@ echo    SORVEGLIANZA QUOTIDIANA (tutti gli eBay europei, mail)
 echo    8  Demo della sorveglianza (senza internet, senza mail)
 echo    9  Manda una mail di prova
 echo    S  Fai partire la sorveglianza adesso
+echo    C  Controlla le mail di avviso (Kleinanzeigen, Subito...)
 echo    A  Pianifica: parte da sola agli orari di sorveglia.ini
 echo    B  Togli la pianificazione
 echo.
 echo    E  Esci
 echo.
-choice /c 123456789SABE /n /m "  Scegli: "
+choice /c 123456789SABEC /n /m "  Scegli: "
+if errorlevel 14 goto provaavvisi
 if errorlevel 13 exit /b
 if errorlevel 12 goto togli
 if errorlevel 11 goto pianifica
@@ -149,6 +151,12 @@ goto menu
 
 :togli
 %PY% boxer_stock.py --rimuovi-pianificazione
+echo.
+pause
+goto menu
+
+:provaavvisi
+%PY% boxer_stock.py --prova-avvisi
 echo.
 pause
 goto menu

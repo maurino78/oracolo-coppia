@@ -127,8 +127,10 @@ Con `--prezzo-richiesto`: differenza dal massimo, utile e rendimento pagando il 
 | `--pianifica`, `--rimuovi-pianificazione`, `--stato-pianificazione` | avvio automatico in Windows (Utilità di pianificazione) |
 | `--automatico` | usato dall'avvio pianificato: niente browser, un secondo tentativo dopo 10 minuti se manca la rete, problemi gravi segnalati per mail |
 | `--sorveglia-config FILE` | altro file al posto di `sorveglia.ini` |
+| `--prova-avvisi` | legge le mail di avviso degli ultimi 7 giorni e mostra gli annunci trovati |
+| `--leggi-avviso FILE.eml` | mostra cosa capisce di una mail di avviso salvata |
 
-`avvia.bat`: menu 1 analizza · 2 demo · 3 verifica chiavi · 4 storico · 5 cartella report · 6 test · 7 analizza senza internet · 8 demo sorveglianza · 9 prova mail · S sorveglianza adesso · A pianifica · B togli pianificazione · E esci; si può trascinare un CSV sull'icona.
+`avvia.bat`: menu 1 analizza · 2 demo · 3 verifica chiavi · 4 storico · 5 cartella report · 6 test · 7 analizza senza internet · 8 demo sorveglianza · 9 prova mail · S sorveglianza adesso · C prova mail di avviso · A pianifica · B togli pianificazione · E esci; si può trascinare un CSV sull'icona.
 
 ## 10. API eBay e robustezza
 
@@ -140,7 +142,7 @@ HTML in un file unico, leggibile da telefono (righe a schede sotto 820 px): riqu
 
 ## 12. Test
 
-131 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline; sorveglianza: siti europei, filtro 2 valvole, valute, dogana, esiti venduto/invenduto/sparito, giri successivi senza doppioni, mail con SMTP finto (due account, password sbagliata), orari e XML dell'Utilità di pianificazione.
+143 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline; sorveglianza: siti europei, filtro 2 valvole, valute, dogana, esiti venduto/invenduto/sparito, giri successivi senza doppioni, mail con SMTP finto (due account, password sbagliata), orari e XML dell'Utilità di pianificazione; mail di avviso (Kleinanzeigen, Subito, solo testo, link di tracciamento, prezzi, IMAP finto in sola lettura, nessuna rilettura).
 
 ## 13. Sorveglianza quotidiana
 
@@ -157,6 +159,7 @@ HTML in un file unico, leggibile da telefono (righe a schede sotto 820 px): riqu
 | Mail | `smtplib`, SSL (465), STARTTLS (587) o in chiaro; mittente e utente SMTP separati dai destinatari (anche più di uno); HTML + testo; nessuna mail se il giro è vuoto (salvo `invia_se_vuota`); errori di autenticazione, server e destinatari spiegati in italiano |
 | Pianificazione | `schtasks /Create /XML`: un'attività "Boxer Stock Sorveglianza" con un innesco giornaliero (o settimanale nei giorni scelti) per ogni orario, `StartWhenAvailable` (recupera gli avvii saltati a PC spento), `pythonw.exe` senza finestra; fuori da Windows viene proposta la riga per crontab |
 | Chiamate | circa 130 ricerche + fino a 250 controlli a giro |
+| Siti di annunci | Kleinanzeigen, Subito, willhaben, leboncoin, Marktplaats, 2dehands, tutti.ch: **mai letti direttamente**. Con `[avvisi] attiva = si` si leggono via IMAP (SSL, sola lettura: `select readonly`, `BODY.PEEK`) le mail di avviso delle ricerche salvate arrivate dal giorno dell'ultimo giro, riconosciute dal dominio del mittente; Message-ID già letti in `sorv_mail`. Da ogni mail (HTML, altrimenti testo): link agli annunci anche dentro i link di tracciamento, titolo = testo più lungo dei link all'annuncio, prezzo = prima cifra con €/EUR/CHF nel blocco, "VB/trattabile"; "zu verschenken"/assente = prezzo da chiedere. Filtro: si scartano solo le altre BMW sicure; valutazione come eBay, spedizione stimata; mai ricontrollati con getItem; sezione "Kleinanzeigen, Subito e altri". `--prova-avvisi`, `--leggi-avviso FILE.eml` |
 
 ## 14. Prove di taratura
 

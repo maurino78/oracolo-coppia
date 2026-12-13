@@ -316,6 +316,34 @@ programma) e il tuo che **riceve**.
 
 Per vedere come funziona senza internet e senza mail: `avvia.bat` → **8** (demo della sorveglianza).
 
+### Kleinanzeigen, Subito e gli altri siti di annunci
+
+Questi siti non hanno un'API e **vietano i programmi** che leggono le loro pagine o entrano con il tuo
+account (rischi il blocco dell'account). Però tutti, col tuo account, ti mandano una mail quando esce
+un annuncio nuovo per una ricerca salvata. Il programma legge **quelle mail**, dalla tua casella, in
+sola lettura (non le segna come lette, non le sposta, non le cancella).
+
+1. Su ogni sito, col tuo account, cerca e **salva la ricerca con l'avviso via mail**, per esempio
+   `bmw r100`, `bmw r80`, `bmw r75`, `bmw zweiventiler`, `bmw boxer konvolut`:
+   - Kleinanzeigen: dopo la ricerca, *Suchauftrag speichern* (avviso via E-Mail);
+   - Subito: *Salva ricerca* con le notifiche via mail attive;
+   - willhaben: *Suchagent speichern*; leboncoin: *Sauvegarder la recherche* + alerte e-mail;
+   - Marktplaats / 2dehands: *Zoekopdracht opslaan* con e-mail; tutti.ch: *Suchabo*.
+2. In `sorveglia.ini`, sezione `[avvisi]`, metti `attiva = si`.
+   - Se gli avvisi arrivano all'account del programma (quello che spedisce), non serve altro.
+   - Se arrivano al tuo indirizzo personale: scrivilo in `utente`, crea una password per le app anche per
+     quell'account, mettila in un file (es. `avvisi_password.txt`) e scrivi il nome in `file_password`.
+     Oppure, più semplice: in Gmail crea un filtro che **inoltra** le mail di questi siti all'account del
+     programma.
+3. Prova: `python boxer_stock.py --prova-avvisi` (o `avvia.bat` → **C**) mostra gli annunci trovati
+   nelle mail degli ultimi 7 giorni.
+
+Gli annunci finiscono nella mail del mattino: quelli sotto il tuo massimo in **Da comprare**, i lotti in
+**Lotti**, gli altri in **Kleinanzeigen, Subito e altri**, con il prezzo chiesto ("trattabile" se c'è VB).
+
+Le mail di avviso possono cambiare aspetto. Se una non viene capita, salvala come file `.eml`
+(in Gmail: ⋮ → *Scarica il messaggio*) e controlla con `python boxer_stock.py --leggi-avviso file.eml`.
+
 ### Le impostazioni di `sorveglia.ini`
 | Voce | Cosa cambia | Predefinito |
 |---|---|---|
@@ -328,6 +356,7 @@ Per vedere come funziona senza internet e senza mail: `avvia.bat` → **8** (dem
 | `[dogana]` | IVA all'importazione, dazio e spese dello spedizioniere per merce fuori UE | 22% + 15 € |
 | `[cambi]` | euro per sterlina, franco, zloty: aggiornali ogni tanto | 1,17 · 1,06 · 0,23 |
 | `registra_conclusi` | i conclusi di eBay.de/.at/.it entrano nello storico | si |
+| `[avvisi] attiva` | leggere le mail di avviso di Kleinanzeigen, Subito... | no |
 
 **Quante chiamate usa**: circa 130 ricerche a giro più fino a 250 controlli, cioè meno di 400. Con tre
 giri al giorno si resta lontani dal limite di 5.000 chiamate.

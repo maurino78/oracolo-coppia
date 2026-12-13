@@ -10,11 +10,12 @@ import webbrowser
 from datetime import datetime, timedelta
 
 from .config import leggi_chiavi
-from .demo_sorveglia import http_finto_sorveglia
+from .avvisi import ErroreAvvisi, annunci_da_mail, leggi_casella
+from .demo_sorveglia import http_finto_sorveglia, mail_avvisi_finte
 from .ebay import ClientEbay
 from .ingresso import leggi_venduti
 from .pianifica import ErrorePianifica, leggi_giorni, leggi_orari, mostra, pianifica, rimuovi
-from .posta import ErroreMail, ImpostazioniMail, componi, invia
+from .posta import ErroreMail, ImpostazioniMail, componi, invia, leggi_password
 from .sorveglianza import (ConfigSorveglia, ErroreSorveglia, Rapporto, esegui_giro, html_mail, leggi_ricerche,
                            oggetto_mail, prepara_config, testo_mail)
 from .storico import Storico
@@ -52,6 +53,10 @@ def comando_sorveglianza(args, cfg, diz, base: str, dati: str, adesso: datetime,
         for p in imp.problemi():
             print(" attenzione: " + p)
         return 0
+    if args.leggi_avviso:
+        return _leggi_avviso(args.leggi_avviso)
+    if args.prova_avvisi:
+        return _prova_avvisi(cs, imp, base, adesso)
     if args.prova_mail:
         return _prova_mail(imp, adesso)
     return _sorveglia(args, cfg, cs, imp, diz, base, dati, adesso, chiave_venduto)
@@ -81,6 +86,72 @@ def _importa_venduti(storico: Storico, base: str, diz, chiave_venduto) -> None:
     venduti, _ = leggi_venduti(os.path.join(base, "venduti.csv"))
     if venduti:
         storico.importa_venduti(venduti, lambda v: chiave_venduto(v, diz))
+
+
+def _casella(cs: ConfigSorveglia, imp: ImpostazioniMail, base: str):
+    """(server, porta, utente, password, cartella) della casella dove arrivano le mail di avviso."""
+    utente = cs.s("avvisi", "utente") or imp.utente
+    nome = cs.s("avvisi", "file_password") or "mail_password.txt"
+    password = leggi_password(nome if os.path.isabs(nome) else os.path.join(base, nome))
+    return cs.s("avvisi", "server"), cs.i("avvisi", "porta"), utente, password, cs.s("avvisi", "cartella")
+
+
+def _lettore_avvisi(cs, imp, base: str, demo: bool):
+    if demo:
+        return lambda dal, letta: [x for x in mail_avvisi_finte() if not letta(x[0])]
+    if not cs.si("avvisi", "attiva"):
+        return None
+    server, porta, utente, password, cartella = _casella(cs, imp, base)
+    if not utente or not password:
+        def manca(dal, letta):
+            raise ErroreAvvisi("in sorveglia.ini [avvisi] manca l'account (utente) o la sua password per le app")
+        return manca
+    massimo = cs.i("avvisi", "mail_massime")
+    return lambda dal, letta: leggi_casella(server, porta, utente, password, cartella, dal, letta, massimo=massimo)
+
+
+def _prova_avvisi(cs, imp, base: str, adesso: datetime) -> int:
+    server, porta, utente, password, cartella = _casella(cs, imp, base)
+    if not utente or not password:
+        print("In sorveglia.ini [avvisi] scrivi l'account dove arrivano le mail di avviso (utente) e metti la sua\n"
+              "password per le app nel file indicato da file_password.")
+        return 2
+    print("Leggo {} su {} (ultimi 7 giorni, sola lettura)...".format(utente, server))
+    try:
+        mail = leggi_casella(server, porta, utente, password, cartella, adesso - timedelta(days=7), lambda m: False)
+    except ErroreAvvisi as ex:
+        print("ERRORE: {}".format(ex))
+        return 1
+    if not mail:
+        print("Nessuna mail di avviso negli ultimi 7 giorni da Kleinanzeigen, Subito, willhaben, leboncoin,\n"
+              "Marktplaats, 2dehands o tutti.ch. Hai salvato le ricerche con l'avviso via mail?")
+        return 0
+    for _, grezza in mail:
+        _stampa_avviso(grezza)
+    return 0
+
+
+def _leggi_avviso(percorso: str) -> int:
+    """Prova a leggere una mail di avviso salvata come file .eml (per controllare che venga capita)."""
+    try:
+        with open(percorso, "rb") as fh:
+            grezza = fh.read()
+    except OSError as ex:
+        print("ERRORE: non riesco ad aprire {} ({})".format(percorso, ex))
+        return 2
+    return 0 if _stampa_avviso(grezza) else 1
+
+
+def _stampa_avviso(grezza: bytes) -> bool:
+    sito, annunci, oggetto = annunci_da_mail(grezza)
+    if sito is None:
+        print("- '{}': non è una mail di avviso di un sito conosciuto".format(oggetto))
+        return False
+    print("- {} · '{}': {} annunci".format(sito.nome, oggetto, len(annunci)))
+    for a in annunci:
+        print("    {:<55.55} {:>10}{}".format(a.titolo, "{:.0f} €".format(a.prezzo) if a.prezzo else "?",
+                                             " VB" if a.trattabile else ""))
+    return bool(annunci)
 
 
 def _sorveglia(args, cfg, cs: ConfigSorveglia, imp: ImpostazioniMail, diz, base, dati, adesso, chiave_venduto) -> int:
@@ -113,13 +184,14 @@ def _sorveglia(args, cfg, cs: ConfigSorveglia, imp: ImpostazioniMail, diz, base,
         else:
             client = ClientEbay(cid, sec, cfg, storico)
         print("Cerco su {} siti eBay: {}".format(len(cs.siti()), ", ".join(s.nome for s in cs.siti())))
-        rap = esegui_giro(client, storico, cfg, cs, diz, ricerche, adesso, demo=demo)
+        lettore = _lettore_avvisi(cs, imp, base, demo)
+        rap = esegui_giro(client, storico, cfg, cs, diz, ricerche, adesso, demo=demo, avvisi=lettore)
         if rap.bloccato.startswith("rete") and args.automatico and not rap.nuovi:
             log.warning("sorveglianza: rete assente, riprovo tra 10 minuti")
             time.sleep(600)
             adesso = datetime.now().replace(microsecond=0)
             client.adesso = lambda: datetime.now().replace(microsecond=0)
-            rap = esegui_giro(client, storico, cfg, cs, diz, ricerche, adesso, demo=demo)
+            rap = esegui_giro(client, storico, cfg, cs, diz, ricerche, adesso, demo=demo, avvisi=lettore)
     finally:
         storico.chiudi()
     rap.avvisi += avvisi

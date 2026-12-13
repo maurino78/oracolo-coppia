@@ -74,6 +74,9 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--automatico", action="store_true",
                    help="usato dall'avvio pianificato: niente browser, un nuovo tentativo se manca la rete")
     g.add_argument("--prova-mail", action="store_true", help="manda una mail di prova con le impostazioni di sorveglia.ini")
+    g.add_argument("--prova-avvisi", action="store_true",
+                   help="legge le mail di avviso di Kleinanzeigen, Subito... degli ultimi 7 giorni e mostra gli annunci")
+    g.add_argument("--leggi-avviso", metavar="FILE.eml", help="mostra cosa capisce di una mail di avviso salvata")
     g.add_argument("--pianifica", action="store_true",
                    help="avvio automatico in Windows agli orari di sorveglia.ini")
     g.add_argument("--rimuovi-pianificazione", action="store_true", help="toglie l'avvio automatico")
@@ -161,7 +164,7 @@ def _esegui(args, base: str, dati: str) -> int:
             st.chiudi()
 
     adesso = datetime.now().replace(microsecond=0)
-    if (args.sorveglia or args.prova_mail or args.pianifica or args.rimuovi_pianificazione
+    if (args.sorveglia or args.prova_mail or args.prova_avvisi or args.leggi_avviso or args.pianifica or args.rimuovi_pianificazione
             or args.stato_pianificazione):
         from .cli_sorveglia import comando_sorveglianza
         return comando_sorveglianza(args, cfg, diz, base, dati, adesso, _chiave_venduto)

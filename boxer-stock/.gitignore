@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 sorveglia.ini
 mail_password.txt
+*_password.txt

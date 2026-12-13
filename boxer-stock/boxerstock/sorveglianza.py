@@ -33,6 +33,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .analisi import analizza_riga
 from .economia import valuta
+from .avvisi import ErroreAvvisi, annunci_da_mail, e_rumore
 from .ebay import ErroreChiavi, ErroreEbay, ErroreLimite, ErroreRete
 from .ingresso import Riga
 from .ricerca import crea_ricerca
@@ -91,6 +92,8 @@ PREDEFINITI = {
     "dogana": {"iva_pct": "22", "dazio_pct": "0", "spese_fisse": "15"},
     "cambi": {"GBP": "1.17", "CHF": "1.06", "PLN": "0.23"},
     "archivio": {"registra_conclusi": "si", "giorni_archivio": "60"},
+    "avvisi": {"attiva": "no", "server": "imap.gmail.com", "porta": "993", "utente": "",
+               "file_password": "mail_password.txt", "cartella": "INBOX", "mail_massime": "300"},
 }
 
 
@@ -332,6 +335,10 @@ class Trovato:
     massimo: float = 0.0  # massimo da pagare, tutto compreso, per il tuo rendimento minimo
     fiducia: str = "nessuna"
     nota: str = ""
+    # annunci privati dalle mail di avviso (Kleinanzeigen, Subito...)
+    fonte: str = ""
+    prezzo_ignoto: bool = False
+    trattabile: bool = False
 
     @property
     def asta(self) -> bool:
@@ -447,6 +454,7 @@ CREATE TABLE IF NOT EXISTS sorv_annunci (
     lotto INTEGER DEFAULT 0, segui INTEGER DEFAULT 0, rinnovi INTEGER DEFAULT 0, registrato INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_sorv_stato ON sorv_annunci(stato, segui, fine);
+CREATE TABLE IF NOT EXISTS sorv_mail (message_id TEXT PRIMARY KEY, data TEXT);
 """
 
 FMT = "%Y-%m-%d %H:%M:%S"
@@ -480,11 +488,17 @@ class Archivio:
         r = self.db.execute("SELECT MAX(inizio) FROM sorv_giri WHERE ok=1").fetchone()
         return _p(r[0]) if r and r[0] else None
 
+    def mail_letta(self, message_id: str) -> bool:
+        return self.db.execute("SELECT 1 FROM sorv_mail WHERE message_id=?", (message_id,)).fetchone() is not None
+
+    def segna_mail(self, message_id: str, adesso: datetime) -> None:
+        self.db.execute("INSERT OR IGNORE INTO sorv_mail(message_id, data) VALUES (?,?)", (message_id, _d(adesso)))
+
     def conosciuto(self, item_id: str) -> bool:
         return self.db.execute("SELECT 1 FROM sorv_annunci WHERE item_id=?", (item_id,)).fetchone() is not None
 
     def aggiungi(self, t: Trovato, adesso: datetime) -> None:
-        segui = 1 if (t.chiave and not t.lotto) else 0
+        segui = 1 if (t.chiave and not t.lotto and not t.fonte) else 0
         self.db.execute(
             "INSERT OR IGNORE INTO sorv_annunci(item_id,sito,mercato,titolo,url,valuta,prezzo,spedizione,totale,"
             "paese,opzioni,offerte,fine,origine,primo_visto,ultimo_controllo,voce,chiave,unita,stato_pezzo,"
@@ -571,6 +585,7 @@ class Archivio:
         limite = _d(adesso - timedelta(days=giorni))
         self.db.execute("DELETE FROM sorv_annunci WHERE (stato <> 'attivo' AND data_esito < ?) "
                         "OR (stato='attivo' AND segui=0 AND primo_visto < ?)", (limite, limite))
+        self.db.execute("DELETE FROM sorv_mail WHERE data < ?", (limite,))
         self.db.commit()
 
 
@@ -639,9 +654,10 @@ class Rapporto:
     avvisi: List[str] = field(default_factory=list)
     bloccato: str = ""
     demo: bool = False
+    mail_avvisi: int = 0
 
     def _ok(self, t: Trovato) -> bool:
-        return not t.lotto
+        return not t.lotto and not t.prezzo_ignoto
 
     @property
     def affari(self) -> List[Trovato]:
@@ -659,9 +675,16 @@ class Rapporto:
         return sorted([t for t in self.nuovi if t.lotto], key=lambda t: t.totale)
 
     @property
+    def privati(self) -> List[Trovato]:
+        """Annunci dalle mail di avviso (Kleinanzeigen, Subito...) non già in affari, da trattare, lotti."""
+        usati = set(id(t) for t in self.affari + self.sotto_mercato + self.lotti)
+        x = [t for t in self.nuovi if t.fonte and id(t) not in usati]
+        return sorted(x, key=lambda t: (t.fonte, t.prezzo_ignoto, t.prezzo))
+
+    @property
     def altri(self) -> List[Trovato]:
         usati = set(id(t) for t in self.affari + self.sotto_mercato + self.lotti)
-        x = [t for t in self.nuovi if id(t) not in usati]
+        x = [t for t in self.nuovi if id(t) not in usati and not t.fonte]
         return sorted(x, key=lambda t: (t.voce == "", t.voce, t.totale))
 
     @property
@@ -679,7 +702,9 @@ def _prezzo_ok(t: Trovato, cs: ConfigSorveglia) -> bool:
 
 
 def esegui_giro(client, storico, cfg, cs: ConfigSorveglia, diz, ricerche: List[RicercaSorv],
-                adesso: datetime, demo: bool = False, log=None) -> Rapporto:
+                adesso: datetime, demo: bool = False, log=None, avvisi=None) -> Rapporto:
+    """avvisi: funzione (dal, gia_letta) -> [(Message-ID, mail)] che legge le mail di avviso
+    di Kleinanzeigen, Subito... dalla casella di posta; None = non leggerle."""
     arch = Archivio(storico.db)
     ultimo = arch.ultimo_giro_ok()
     dal = (ultimo - timedelta(hours=2)) if ultimo else adesso - timedelta(days=max(1, cs.i("orari", "giorni_primo_giro")))
@@ -756,6 +781,12 @@ def esegui_giro(client, storico, cfg, cs: ConfigSorveglia, diz, ricerche: List[R
         rap.bloccato = "rete: {}".format(ex)
     except ErroreLimite as ex:
         rap.bloccato = "limite chiamate: {}".format(ex)
+    if avvisi is not None:
+        try:
+            raccogli_avvisi(rap, arch, avvisi(dal, arch.mail_letta), cs, diz, storico, cfg, adesso)
+        except ErroreAvvisi as ex:
+            rap.errori.append("mail di avviso: {}".format(ex))
+            rap.avvisi.append("mail di avviso non lette: {}".format(ex))
     if cs.si("archivio", "registra_conclusi"):
         rap.registrati = arch.registra_conclusi(adesso)
     rap.aste = arch.aste_in_scadenza(adesso, cs.f("filtri", "ore_aste"))
@@ -766,6 +797,39 @@ def esegui_giro(client, storico, cfg, cs: ConfigSorveglia, diz, ricerche: List[R
     # il giro conta come riuscito se le ricerche sono state fatte (anche con qualche errore singolo)
     arch.chiudi_giro(giro, adesso, ok=not rap.bloccato, chiamate=rap.chiamate, nuovi=len(rap.nuovi))
     return rap
+
+
+def raccogli_avvisi(rap: Rapporto, arch: Archivio, mail, cs: ConfigSorveglia, diz, storico, cfg,
+                    adesso: datetime) -> None:
+    """Annunci delle mail di avviso nel rapporto, filtrati e valutati come quelli eBay."""
+    for mid, grezza in mail:
+        sito, annunci, _ = annunci_da_mail(grezza)
+        arch.segna_mail(mid, adesso)
+        if sito is None:
+            continue
+        rap.mail_avvisi += 1
+        cambio = cs.cambio("CHF") if sito.paese == "CH" else 1.0
+        for a in annunci:
+            rap.letti += 1
+            if e_rumore(a.titolo):
+                continue
+            if arch.conosciuto(a.id) or any(t.item_id == a.id for t in rap.nuovi):
+                rap.gia_visti += 1
+                continue
+            ok, motivo = e_boxer_2v(a.titolo)
+            if not ok and motivo.startswith("altra BMW"):  # la ricerca salvata è tua: si scarta solo il sicuro
+                rap.scartati[motivo] = rap.scartati.get(motivo, 0) + 1
+                continue
+            prezzo = round(a.prezzo * (cambio or 1.0), 2) if a.prezzo else 0.0
+            t = Trovato(item_id=a.id, sito=sito.codice, mercato=sito.codice, titolo=a.titolo, url=a.url,
+                        valuta="CHF" if sito.paese == "CH" else "EUR", prezzo=prezzo, spedizione=None,
+                        paese=sito.paese, lotto=e_lotto(a.titolo), fonte=sito.nome,
+                        prezzo_ignoto=a.prezzo is None, trattabile=a.trattabile)
+            valuta_annuncio(t, diz, storico, cfg, adesso)
+            completa_costi(t, cs)
+            rap.nuovi.append(t)
+            arch.aggiungi(t, adesso)
+    arch.db.commit()
 
 
 def _controlla(client, arch: Archivio, cs: ConfigSorveglia, adesso: datetime, rap: Rapporto) -> None:
@@ -830,6 +894,12 @@ def oggetto_mail(cs: ConfigSorveglia, rap: Rapporto) -> str:
 
 def _dettagli(t: Trovato, adesso: datetime) -> str:
     """'112 € arrivato · max 127 € · eBay.de · asta, chiude lun 07:00'"""
+    if t.fonte:  # annuncio privato: il prezzo chiesto, la spedizione è da concordare
+        p = ["prezzo da chiedere" if t.prezzo_ignoto else euro(t.prezzo) + (" trattabile" if t.trattabile else "")]
+        if t.massimo:
+            p.append("max {}".format(euro(t.massimo)))
+        p.append(t.fonte)
+        return " · ".join(p)
     p = ["{} arrivato{}".format(euro(t.totale), " con dogana" if t.dogana else "")]
     if t.massimo:
         p.append("max {}".format(euro(t.massimo)))
@@ -858,17 +928,23 @@ def _sezioni(rap: Rapporto, cs: ConfigSorveglia):
                 d.insert(1, "max {}".format(euro(r["massimo"])))
             righe.append((r["titolo"] or "", r["url"] or "", " · ".join(d)))
         out.append(("Aste che chiudono", righe))
+    if rap.privati:
+        out.append(("Kleinanzeigen, Subito e altri", [(t.titolo, t.url, _dettagli(t, a)) for t in rap.privati]))
     altri = rap.altri
     if altri:
         n = max(1, cs.i("filtri", "righe_altri"))
         righe = [(t.titolo, t.url, _dettagli(t, a)) for t in altri[:n]]
-        titolo = "Altri nuovi" + (" (i primi {} di {})".format(n, len(altri)) if len(altri) > n else "")
+        titolo = "Altri nuovi su eBay" + (" (i primi {} di {})".format(n, len(altri)) if len(altri) > n else "")
         out.append((titolo, righe))
     return out
 
 
 def _riepilogo(rap: Rapporto) -> str:
-    return "{} annunci nuovi su {} siti eBay".format(len(rap.nuovi), len(rap.siti))
+    ebay = len([t for t in rap.nuovi if not t.fonte])
+    s = "{} annunci nuovi su {} siti eBay".format(ebay, len(rap.siti))
+    if rap.mail_avvisi:
+        s += ", {} da {} mail di avviso".format(len(rap.nuovi) - ebay, rap.mail_avvisi)
+    return s
 
 
 def _conclusi(rap: Rapporto) -> str:
