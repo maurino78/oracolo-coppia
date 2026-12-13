@@ -130,8 +130,8 @@ class TestEsecuzioneNormale(unittest.TestCase):
                 fh.write(";;coppia carburatori Bing 64/32;{};;;;;coppia\n".format(p))
             fh.write(";;carburatore Bing 64/32 sinistro;150;;;;;\n")  # un singolo: non deve contare
         with open(os.path.join(self.base, "lotto.csv"), "w", encoding="utf-8") as fh:
-            fh.write("codice;descrizione;quantita\n;coppia Bing 64/32/2030 + 64/32/2040 R65, da revisionare, "
-                     "completa, pistoni di ricambio inclusi;1\n")
+            fh.write("codice;descrizione;quantita;revisione\n;coppia Bing 64/32/2030 + 64/32/2040 R65, da revisionare, "
+                     "completa, pistoni di ricambio inclusi;1;265\n")
         codice, out = esegui(["lotto.csv", "--offline", "--prezzo-richiesto", "249", "--no-apri"], self.base)
         self.assertEqual(codice, 0, out)
         self.assertIn("SENZA RETE", out)

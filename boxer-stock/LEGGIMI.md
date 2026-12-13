@@ -201,7 +201,7 @@ Si apre con il Blocco note. Ogni voce è spiegata nel file. Le più importanti:
 | `offerta_apertura_pct` | offerta d'apertura in % del massimo | 70 |
 | `[stati]` | percentili per i venduti senza stato; valore di ogni stato rispetto al funzionante | 25° / 75°; nuovo 1,8 · revisionato 1,35 · da revisionare 0,55 |
 | `[revisione] tariffa_oraria` | la tua tariffa d'officina per lo scenario revisione | 35 €/h |
-| `[revisione_pezzi]` | ricambi € e ore per revisionare UN pezzo (la coppia vale doppio); si cambia riga per riga con la colonna `revisione` | carburatore 25 € + 3,3 h ... |
+| `[revisione_pezzi]` | ricambi € e ore per revisionare UN pezzo (la coppia vale doppio); si cambia riga per riga con la colonna `revisione` | carburatore 25 € + 1,5 h (= 50 € + 3 h a coppia) ... |
 
 ---
 

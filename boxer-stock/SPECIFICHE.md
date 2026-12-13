@@ -88,7 +88,7 @@ costo revisione = (ricambi + ore × tariffa_oraria) × pezzi per unità (coppia 
 netto revisionato = netto al prezzo da revisionato − costo revisione
 ```
 Il costo si può scrivere **riga per riga** nella colonna `revisione` di `codici.csv` (euro per l'unità, ricambi + lavoro; `no` = non calcolare): vince su `config.ini`, perché ogni lotto è un caso a parte.
-Predefiniti per UN pezzo (ricambi €, ore): carburatore 25/3,3 (revisione R75 reale: 50 € di ricambi + ~230 € di lavoro a coppia) · cilindro 30/1,5 · testata 80/4 · pinza freno 25/1 · pompa freno 25/1 · motorino avviamento 25/1,5 · alternatore 30/1,5 · ammortizzatore 60/1,5 · forcella 50/3 · cambio 120/6 · coppia conica 100/5; `tariffa_oraria` 35 €/h.
+Predefiniti per UN pezzo (ricambi €, ore): carburatore 25/1,5 (dati reali: 50 € di ricambi e al massimo 3 ore a coppia per la revisione completa, circa 2 ore per una leggera) · cilindro 30/1,5 · testata 80/4 · pinza freno 25/1 · pompa freno 25/1 · motorino avviamento 25/1,5 · alternatore 30/1,5 · ammortizzatore 60/1,5 · forcella 50/3 · cambio 120/6 · coppia conica 100/5; `tariffa_oraria` 35 €/h.
 Il report mostra **così com'è** (valore, netto, massimo) e **revisionato** (valore − revisione = netto, massimo) e dice **quale conviene**; nel lotto entra lo scenario con il massimo più alto.
 
 ## 8. Massimo da pagare e offerta
@@ -146,10 +146,10 @@ massimo 124 €, apertura 75 € (ROI 40%, apertura 60%, da revisionare = 25° p
 | R75/5 64/32/9 + /10 revisionata, richiesti 350 € | 458 € (75° percentile dei 7 senza stato: i 2 revisionati sono R65 e non valgono per R75/5) | **195 €** | **136 €** | 106 € | −69 € |
 | R75/5, se i revisionati R65 valessero anche per R75/5 | 735,5 € | 321 € | 225 € | 175 € | +73 € |
 
-Costo revisione carburatore poi aggiornato con i dati reali (50 € di ricambi + ~230 € di lavoro a coppia = 281 €). Lotto R65 a 249 €:
+Costo revisione carburatore aggiornato con i dati reali: 50 € di ricambi + 3 ore a 35 €/h = 155 € a coppia (revisione leggera: 2 ore, ~120 €). Lotto R65 a 249 €:
 
-| Costo revisione nella riga | Massimo | Apertura | Pagando 249 € |
+| Costo revisione | Massimo | Apertura | Pagando 249 € |
 |---|---|---|---|
-| vuoto (config: 281 € con il lavoro) | 129 € | 90 € | −60 € |
-| `50` (solo ricambi, lavoro non contato) | 287 € | 201 € | +117 € (che comprende il pagamento del tuo lavoro) |
+| 155 € (completa, valore di config.ini) | 215 € | 151 € | +37 € (15%) |
+| 120 € (leggera, colonna `revisione` = 120) | 239 € | 167 € | +63 € (25%) |
 | `no` (venduto così com'è) | 127 € | 89 € | −65 € |

@@ -220,13 +220,13 @@ class TestRevisione(unittest.TestCase):
 
     def test_costo_revisione_coppia(self):
         c = cfg()
-        self.assertEqual(c.costo_revisione("carburatore"), (25, 3.3, 25 + 3.3 * 35))
+        self.assertEqual(c.costo_revisione("carburatore"), (25, 1.5, 25 + 1.5 * 35))
         self.assertIsNone(c.costo_revisione("frecce"))
         v = valuta(self._ris(BING, generici=VENDUTI_BING), c)
         self.assertEqual(v.stato, "da_revisionare")
         self.assertEqual(v.unita, "coppia")
         self.assertIsNotNone(v.revisione)
-        self.assertAlmostEqual(v.revisione.costo_revisione_unit, 2 * (25 + 3.3 * 35))
+        self.assertAlmostEqual(v.revisione.costo_revisione_unit, 2 * (25 + 1.5 * 35))
 
     def test_conviene_revisionare(self):
         c = cfg()
@@ -251,6 +251,7 @@ class TestRevisione(unittest.TestCase):
         """Il caso reale: 9 coppie Bing 64/32 vendute, lotto da revisionare a 249 €."""
         c = cfg()
         ris = self._ris(BING, generici=VENDUTI_BING)
+        ris.riga.revisione = 265.0  # costo usato nella prima prova
         v = valuta(ris, c)
         self.assertEqual(v.scelto, "cosi")
         self.assertEqual(v.cosi.stima.rif_totale, 328)  # 25° percentile
@@ -278,8 +279,9 @@ class TestRevisione(unittest.TestCase):
         self.assertAlmostEqual(v.revisione.stima.rif_totale, 735.5)
         self.assertEqual(v.scelto, "revisionato")
         r = riepiloga([ris], c, 0, prezzo_richiesto=249)
-        self.assertAlmostEqual(r.massimo, 129, delta=2)
-        self.assertAlmostEqual(r.offerta_apertura, 90, delta=2)
+        self.assertAlmostEqual(r.massimo, 215, delta=2)  # revisione 50 € + 3 ore a coppia = 155 €
+        self.assertAlmostEqual(r.offerta_apertura, 151, delta=2)
+        self.assertAlmostEqual(v.revisione.costo_revisione_unit, 155)
 
     def test_revisione_scritta_nella_riga(self):
         """Ogni lotto è un caso a parte: il costo nella riga vince su config.ini; 'no' la esclude."""
