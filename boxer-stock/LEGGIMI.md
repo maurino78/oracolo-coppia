@@ -93,6 +93,9 @@ Apri `codici_esempio.csv` con Excel e salvalo con il nome **`codici.csv`**
   **coppia** per abitudine, a meno che tu scriva un lato (destro/sinistro), una sola sigla (64/32/2030) o il
   codice BMW, che indicano un pezzo singolo. Due codici o due sigle diverse, entrambi i lati (dx+sx,
   links+rechts, L/R), "Paar", "Satz" o "coppia" fanno di nuovo una coppia. **Le coppie non si dividono per 2**: una coppia si confronta solo con annunci di coppie.
+- **revisione** (facoltativa): quanto ti costa revisionare quella riga, in euro per unità (ricambi + lavoro),
+  oppure `no` per non calcolare lo scenario revisione. Vuota = valori di `config.ini`. Ogni lotto è un caso
+  a parte: se il tuo lavoro in quel periodo non lo venderesti ai clienti, scrivi solo i ricambi.
 - Colonna facoltativa **classe** per l'ingombro: `P` piccolo, `M` medio, `G` grande, `X` ingombrante.
   Di solito non serve: il programma la deduce dal tipo di pezzo.
 
@@ -198,7 +201,7 @@ Si apre con il Blocco note. Ogni voce è spiegata nel file. Le più importanti:
 | `offerta_apertura_pct` | offerta d'apertura in % del massimo | 70 |
 | `[stati]` | percentili per i venduti senza stato; valore di ogni stato rispetto al funzionante | 25° / 75°; nuovo 1,8 · revisionato 1,35 · da revisionare 0,55 |
 | `[revisione] tariffa_oraria` | la tua tariffa d'officina per lo scenario revisione | 35 €/h |
-| `[revisione_pezzi]` | ricambi € e ore per revisionare UN pezzo (la coppia vale doppio) | carburatore 45 € + 2,5 h ... |
+| `[revisione_pezzi]` | ricambi € e ore per revisionare UN pezzo (la coppia vale doppio); si cambia riga per riga con la colonna `revisione` | carburatore 25 € + 3,3 h ... |
 
 ---
 

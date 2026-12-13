@@ -25,6 +25,7 @@ class Riga:
     condizione: str = ""  # nuovo / revisionato / funzionante / da_revisionare / '' (= dalla descrizione o predefinita)
     classe: str = ""  # P/M/G/X opzionale
     unita: str = ""  # pezzo / coppia / set / '' (= dalla descrizione o dal dizionario)
+    revisione: Optional[float] = None  # costo revisione dell'unità per QUESTA riga; None = config, -1 = non calcolare
     avvisi: List[str] = field(default_factory=list)
 
 
@@ -35,6 +36,7 @@ _SINONIMI_COLONNE = {
     "condizione": ("condizione", "cond", "stato", "zustand"),
     "classe": ("classe", "ingombro", "dimensione", "misura"),
     "unita": ("unita", "unità", "unit", "einheit", "tipo vendita"),
+    "revisione": ("revisione", "costo revisione", "costo_revisione", "revisione euro"),
 }
 
 
@@ -132,6 +134,19 @@ def leggi_codici(percorso: str) -> Tuple[List[Riga], List[str]]:
             riga.avvisi.append("unità '{}' non riconosciuta (usa pezzo, coppia o set)".format(cella(r, "unita")))
             u = ""
         riga.unita = u
+        rv = cella(r, "revisione")
+        if rv:
+            if normalizza(rv) in ("no", "n", "nessuna", "-", "non revisionare"):
+                riga.revisione = -1.0
+            else:
+                try:
+                    riga.revisione = numero(rv.replace("€", "").strip())
+                    if riga.revisione < 0:
+                        raise ValueError
+                except ValueError:
+                    riga.revisione = None
+                    riga.avvisi.append("revisione '{}' non valida (scrivi i euro, oppure 'no'): uso config.ini"
+                                       .format(rv))
         cl = cella(r, "classe").upper()[:1]
         riga.classe = cl if cl in ("P", "M", "G", "X") else ""
         righe.append(riga)

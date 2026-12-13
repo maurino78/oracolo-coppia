@@ -220,13 +220,13 @@ class TestRevisione(unittest.TestCase):
 
     def test_costo_revisione_coppia(self):
         c = cfg()
-        self.assertEqual(c.costo_revisione("carburatore"), (45, 2.5, 45 + 2.5 * 35))
+        self.assertEqual(c.costo_revisione("carburatore"), (25, 3.3, 25 + 3.3 * 35))
         self.assertIsNone(c.costo_revisione("frecce"))
         v = valuta(self._ris(BING, generici=VENDUTI_BING), c)
         self.assertEqual(v.stato, "da_revisionare")
         self.assertEqual(v.unita, "coppia")
         self.assertIsNotNone(v.revisione)
-        self.assertAlmostEqual(v.revisione.costo_revisione_unit, 2 * (45 + 2.5 * 35))
+        self.assertAlmostEqual(v.revisione.costo_revisione_unit, 2 * (25 + 3.3 * 35))
 
     def test_conviene_revisionare(self):
         c = cfg()
@@ -278,8 +278,24 @@ class TestRevisione(unittest.TestCase):
         self.assertAlmostEqual(v.revisione.stima.rif_totale, 735.5)
         self.assertEqual(v.scelto, "revisionato")
         r = riepiloga([ris], c, 0, prezzo_richiesto=249)
-        self.assertAlmostEqual(r.massimo, 140, delta=2)
-        self.assertAlmostEqual(r.offerta_apertura, 98, delta=2)
+        self.assertAlmostEqual(r.massimo, 129, delta=2)
+        self.assertAlmostEqual(r.offerta_apertura, 90, delta=2)
+
+    def test_revisione_scritta_nella_riga(self):
+        """Ogni lotto è un caso a parte: il costo nella riga vince su config.ini; 'no' la esclude."""
+        c = cfg()
+        ris = self._ris(BING, generici=[566, 491, 426, 417, 328, 289, 185])
+        for dm in ris.mercati.values():
+            dm.venduti["revisionato"] = [743, 728]
+        ris.riga.revisione = 50.0  # solo ricambi: il tuo lavoro non contato
+        v = valuta(ris, c)
+        self.assertEqual(v.revisione.costo_revisione_unit, 50)
+        self.assertAlmostEqual(riepiloga([ris], c).massimo, 287, delta=2)
+        ris.riga.revisione = -1.0
+        v = valuta(ris, c)
+        self.assertIsNone(v.revisione)
+        self.assertEqual(v.scelto, "cosi")
+        self.assertAlmostEqual(riepiloga([ris], c).massimo, 127, delta=2)
 
 
 class TestConfig(unittest.TestCase):

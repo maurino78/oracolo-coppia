@@ -19,7 +19,7 @@ Risponde a: **quanto vale ogni pezzo, dove venderlo, quanto resta netto, quanto 
 
 | File | Contenuto |
 |---|---|
-| `codici.csv` | `codice;descrizione;quantita;condizione;classe;unita` (solo codice o descrizione obbligatori; intestazioni riconosciute anche in altro ordine e con sinonimi; separatore `;` `,` o tab; UTF-8 o cp1252) |
+| `codici.csv` | `codice;descrizione;quantita;condizione;classe;unita;revisione` (solo codice o descrizione obbligatori; intestazioni riconosciute anche in altro ordine e con sinonimi; separatore `;` `,` o tab; UTF-8 o cp1252) |
 | `venduti.csv` | `data;codice;descrizione;prezzo;spedizione;condizione;mercato;note;unita` (le ultime colonne si possono omettere) |
 | `dizionario_extra.csv` | `italiano;tedesco;classe;escludi;unita` (varianti separate da `\|`) |
 | `config.ini` | tutti i parametri, commentati; valori mancanti = predefiniti |
@@ -87,7 +87,8 @@ Per le righe *da revisionare* o *funzionanti* il cui tipo di pezzo è in `[revis
 costo revisione = (ricambi + ore × tariffa_oraria) × pezzi per unità (coppia = 2)
 netto revisionato = netto al prezzo da revisionato − costo revisione
 ```
-Predefiniti per UN pezzo (ricambi €, ore): carburatore 45/2,5 · cilindro 30/1,5 · testata 80/4 · pinza freno 25/1 · pompa freno 25/1 · motorino avviamento 25/1,5 · alternatore 30/1,5 · ammortizzatore 60/1,5 · forcella 50/3 · cambio 120/6 · coppia conica 100/5; `tariffa_oraria` 35 €/h.
+Il costo si può scrivere **riga per riga** nella colonna `revisione` di `codici.csv` (euro per l'unità, ricambi + lavoro; `no` = non calcolare): vince su `config.ini`, perché ogni lotto è un caso a parte.
+Predefiniti per UN pezzo (ricambi €, ore): carburatore 25/3,3 (revisione R75 reale: 50 € di ricambi + ~230 € di lavoro a coppia) · cilindro 30/1,5 · testata 80/4 · pinza freno 25/1 · pompa freno 25/1 · motorino avviamento 25/1,5 · alternatore 30/1,5 · ammortizzatore 60/1,5 · forcella 50/3 · cambio 120/6 · coppia conica 100/5; `tariffa_oraria` 35 €/h.
 Il report mostra **così com'è** (valore, netto, massimo) e **revisionato** (valore − revisione = netto, massimo) e dice **quale conviene**; nel lotto entra lo scenario con il massimo più alto.
 
 ## 8. Massimo da pagare e offerta
@@ -127,7 +128,7 @@ HTML in un file unico, leggibile da telefono (righe a schede sotto 820 px): riqu
 
 ## 12. Test
 
-94 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline.
+96 test automatici (`python -m unittest discover -s tests`), verificati su Python 3.8.20 e 3.13: riconoscimento testi, modelli, sigle, stati, unità, filtro, statistiche, commissioni, IVA, massimo, stime per stato e percentili, scenario revisione, taratura sul caso Bing reale, client eBay con server finto (token, 401, 429, rete), storico e venduti, lettura CSV, demo completa, esecuzione offline.
 
 ## 13. Prove di taratura
 
@@ -145,4 +146,10 @@ massimo 124 €, apertura 75 € (ROI 40%, apertura 60%, da revisionare = 25° p
 | R75/5 64/32/9 + /10 revisionata, richiesti 350 € | 458 € (75° percentile dei 7 senza stato: i 2 revisionati sono R65 e non valgono per R75/5) | **195 €** | **136 €** | 106 € | −69 € |
 | R75/5, se i revisionati R65 valessero anche per R75/5 | 735,5 € | 321 € | 225 € | 175 € | +73 € |
 
-Costo revisione carburatore: valori predefiniti (45 € ricambi + 2,5 h a carburatore = 90 € + 5 h a coppia, a 35 €/h), da sostituire con i tempi reali.
+Costo revisione carburatore poi aggiornato con i dati reali (50 € di ricambi + ~230 € di lavoro a coppia = 281 €). Lotto R65 a 249 €:
+
+| Costo revisione nella riga | Massimo | Apertura | Pagando 249 € |
+|---|---|---|---|
+| vuoto (config: 281 € con il lavoro) | 129 € | 90 € | −60 € |
+| `50` (solo ricambi, lavoro non contato) | 287 € | 201 € | +117 € (che comprende il pagamento del tuo lavoro) |
+| `no` (venduto così com'è) | 127 € | 89 € | −65 € |

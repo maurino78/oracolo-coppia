@@ -307,9 +307,18 @@ def valuta(ris: RisultatoRiga, cfg) -> Valutazione:
     v.cosi = _scenario(ris, "cosi", stato, cfg)
 
     voce = ris.ricerca.voce.nome if ris.ricerca.voce else ""
-    rev = cfg.costo_revisione(voce) if stato in ("da_revisionare", "funzionante") else None
-    if rev is not None:
-        costo = rev[2] * PEZZI_PER_UNITA.get(unita, 1)
+    revisionabile = stato in ("da_revisionare", "funzionante")
+    su_misura = getattr(ris.riga, "revisione", None)
+    costo = None
+    if revisionabile and su_misura is not None:
+        if su_misura >= 0:  # costo scritto nella riga: ogni lotto è un caso a parte
+            costo = su_misura
+            v.note.append("revisione: costo indicato nella riga, {:.0f} €".format(su_misura))
+    elif revisionabile:
+        rev = cfg.costo_revisione(voce)
+        if rev is not None:
+            costo = rev[2] * PEZZI_PER_UNITA.get(unita, 1)
+    if costo is not None:
         v.revisione = _scenario(ris, "revisionato", "revisionato", cfg, costo)
 
     sc = v.cosi

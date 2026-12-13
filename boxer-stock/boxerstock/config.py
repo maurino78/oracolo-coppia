@@ -64,7 +64,7 @@ PREDEFINITI: Dict[str, Dict[str, str]] = {
 
 # costo della revisione per UN pezzo: "ricambi_euro ore" (per una coppia si raddoppia)
 REVISIONE_PREDEFINITA: Dict[str, str] = {
-    "carburatore": "45 2.5",
+    "carburatore": "25 3.3",
     "cilindro": "30 1.5",
     "testata": "80 4",
     "pinza freno": "25 1",

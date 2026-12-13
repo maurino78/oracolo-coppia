@@ -287,6 +287,13 @@ class TestIngresso(unittest.TestCase):
         self.assertEqual(righe[2].condizione, "")
         self.assertEqual(len(righe[2].avvisi), 2)
 
+    def test_colonna_revisione(self):
+        p = self.scrivi("descrizione;unita;revisione\ncoppia Bing R65;coppia;280\ncoppia Bing R75;coppia;no\n"
+                        "coppia Bing R80;coppia;\ncoppia Bing R90;coppia;tanto\n")
+        righe, _ = leggi_codici(p)
+        self.assertEqual([r.revisione for r in righe], [280, -1, None, None])
+        self.assertTrue(any("revisione" in a for a in righe[3].avvisi))
+
     def test_errori_di_riga(self):
         p = self.scrivi("codice;descrizione;quantita\nabc;;x\n;;\n123;cilindro;0\n")
         righe, avv = leggi_codici(p)
